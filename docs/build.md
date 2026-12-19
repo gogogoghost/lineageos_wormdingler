@@ -37,3 +37,5 @@ Depthcharge 启动分区使用 Chromebook 开发者模式可接受的 vboot 密�
 ```
 
 如果使用了自定义 `OUT_DIR`，单独重新封装时同时设置 `ANDROID_PRODUCT_OUT` 和 `ANDROID_HOST_OUT`。用另一套 Android 签名密钥构建的系统应选择全新安装路径。同一套密钥、分区布局和数据加密配置是保留数据升级的前提。
+
+设备构建还会安装 wormdingler-boot-tool、wormdingler-extract-boot 和 wormdingler-merge-boot。它们用于在设备内部转换 KERN-A 与标准 Android boot image，方便用户使用 Magisk App 修补 ramdisk。转换工具使用 libfdt 直接处理 FIT，不依赖主机上的临时文件或手工拆分 KERN-A。

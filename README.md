@@ -29,6 +29,8 @@ cd "$source_repo"
 
 在 Linux 主机上用 `wormdingler-disk.py` 将紧凑 ZIP 直接写入 USB SSD。进入 Duet 3 的开发者模式启动菜单，选择外部存储。在 USB 系统完成初始化后，可通过 ADB 和 Magisk 授权运行内置 eMMC 安装器。`--install` 初始化整个 eMMC，`--upgrade` 用于兼容旧版的保留数据升级。[写盘与升级步骤](docs/install.md)
 
+设备内置 wormdingler-extract-boot 和 wormdingler-merge-boot，可以把特殊的 KERN-A 转换成 Magisk App 能处理的标准 Android boot image，再合并回已签名的 KERN-A。完整步骤见 [Magisk 启动镜像修补](docs/magisk-boot.md)。
+
 ## 源码
 
 - [设备配置](device/google/wormdingler)包含板级 HAL、SELinux 策略、内核配置、写盘工具和 eMMC 安装器。

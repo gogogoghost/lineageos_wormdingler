@@ -19,7 +19,10 @@ PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
 PRODUCT_PACKAGES += \
     mke2fs \
     sgdisk \
-    wormdingler-install-emmc
+    wormdingler-install-emmc \
+    wormdingler-boot-tool \
+    wormdingler-extract-boot \
+    wormdingler-merge-boot
 
 ifeq ($(TARGET_BUILD_VARIANT),user)
 PRODUCT_PACKAGES += wormdingler-magisk-manager-payload
@@ -27,7 +30,10 @@ endif
 
 PRODUCT_ARTIFACT_PATH_REQUIREMENT_ALLOWED_LIST += \
     system/bin/wormdingler-install-emmc \
-    system/bin/wormdingler-install-emmc-write
+    system/bin/wormdingler-install-emmc-write \
+    system/bin/wormdingler-boot-tool \
+    system/bin/wormdingler-extract-boot \
+    system/bin/wormdingler-merge-boot
 
 PRODUCT_COPY_FILES += \
     $(WORMDINGLER_DEVICE)/fstab.wormdingler:$(TARGET_COPY_OUT_RAMDISK)/first_stage_ramdisk/fstab.wormdingler \
