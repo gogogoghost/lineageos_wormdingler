@@ -20,6 +20,8 @@ sudo apt install git-lfs curl dpkg cpio zip unzip xz-utils openssl \
 
 `build.sh` 使用同步所得的 Android 工具链构建内核、DTB、`user` 系统、目标文件以及封装工具。默认使用 8 路 Ninja 任务、2 路高内存任务。可通过 `LINEAGE_BUILD_JOBS`、`NINJA_HIGHMEM_NUM_JOBS`、`GOMEMLIMIT` 和 `GOGC` 调节并行和内存占用。首次构建无需先准备旧版镜像。
 
+32 GB 主机上，如果 Soong 分析因内存不足被终止，可在空闲时重试，并用 `taskset` 限制构建进程可用的 CPU。例如在可用 CPU 包含 0–7 的主机上，在原构建命令前加 `LINEAGE_BUILD_JOBS=4 NINJA_HIGHMEM_NUM_JOBS=1 taskset -c 0-7`。
+
 ## 签名和封装
 
 首次构建会在所指定的仓库外目录生成 Android APK 与 APEX 签名密钥。后续版本请沿用同一目录并妥善备份。签名映射保留 APK 共享签名关系，Magisk APK 保留上游签名。发布 ZIP 同时生成 `.sha256`、`.sig` 和 `release-public.pem`。[Android 发布签名说明](https://source.android.com/docs/core/ota/sign_builds)
