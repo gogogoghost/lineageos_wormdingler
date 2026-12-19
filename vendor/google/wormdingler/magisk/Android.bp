@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_etc {
+    name: "wormdingler-magisk-manager-payload",
+    src: "Magisk-v31.1.apk",
+    filename: "magisk-manager.payload",
+    sub_dir: "wormdingler",
+    product_specific: true,
+}

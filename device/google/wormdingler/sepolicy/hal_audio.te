@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# The AIDL audio HAL uses writable FMQs backed by tmpfs on this kernel.
+type hal_audio_default_tmpfs, file_type;
+tmpfs_domain(hal_audio_default)
+allow audioserver hal_audio_default_tmpfs:file { getattr map read write };
+get_prop(hal_audio_default, vendor_wormdingler_audio_prop)

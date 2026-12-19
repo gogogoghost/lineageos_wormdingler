@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+type wormdingler_gatekeeper_sharedsecret_service, protected_service, hal_service_type, service_manager_type;
+
+add_service(hal_gatekeeper_default, wormdingler_gatekeeper_sharedsecret_service)
+allow keystore wormdingler_gatekeeper_sharedsecret_service:service_manager find;
+binder_call(keystore, hal_gatekeeper_default)

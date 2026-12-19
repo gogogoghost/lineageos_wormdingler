@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<permissions>
+    <unavailable-feature name="android.hardware.sensor.compass" />
+    <feature name="android.hardware.sensor.gyroscope" />
+</permissions>

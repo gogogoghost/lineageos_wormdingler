@@ -1,0 +1,112 @@
+diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+index 912d0a140..2a8330602 100644
+--- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
++++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+@@ -290,9 +290,13 @@ public final class NotificationAttentionHelper {
+         mLineageNotificationLights = new LineageNotificationLights(mContext,
+                  new LineageNotificationLights.LedUpdater() {
+             public void update() {
+-                updateLightsLocked();
++                // The settings observer also calls back during construction.
++                if (mLineageNotificationLights != null) {
++                    updateLightsLocked();
++                }
+             }
+         });
++        updateLightsLocked();
+ 
+         mZenModeHelper.addCallback(new ZenModeHelper.Callback() {
+             @Override
+diff --git a/services/core/java/com/android/server/power/hint/HintManagerService.java b/services/core/java/com/android/server/power/hint/HintManagerService.java
+index 5d9e51289..07a1ff197 100644
+--- a/services/core/java/com/android/server/power/hint/HintManagerService.java
++++ b/services/core/java/com/android/server/power/hint/HintManagerService.java
+@@ -198,7 +198,7 @@ public final class HintManagerService extends SystemService {
+     private final IPower mPowerHal;
+     private int mPowerHalVersion;
+     private final int mVendorApiLevel;
+-    private SupportInfo mSupportInfo = null;
++    private final SupportInfo mSupportInfo;
+     private final PackageManager mPackageManager;
+ 
+     private boolean mUsesFmq;
+@@ -324,13 +324,7 @@ public final class HintManagerService extends SystemService {
+         mPowerHalVersion = 0;
+         mVendorApiLevel = Integer.parseInt(SystemProperties.get(PROPERTY_VENDOR_API_LEVEL, ""));
+         mUsesFmq = false;
+-        if (mPowerHal != null) {
+-            try {
+-                mSupportInfo = getSupportInfo();
+-            } catch (RemoteException e) {
+-                throw new IllegalStateException("Could not contact PowerHAL!", e);
+-            }
+-        }
++        mSupportInfo = getSupportInfo();
+         if (mSupportInfo.headroom.isCpuSupported) {
+             mCpuHeadroomCache = new HeadroomCache<>(2, mSupportInfo.headroom.cpuMinIntervalMillis);
+             mUidToLastUserModeJiffies = new ArrayMap<>();
+@@ -361,14 +355,16 @@ public final class HintManagerService extends SystemService {
+         }
+     }
+ 
+-    SupportInfo getSupportInfo() throws RemoteException {
+-        try {
+-            mPowerHalVersion = mPowerHal.getInterfaceVersion();
+-            if (mPowerHalVersion >= 6) {
+-                return mPowerHal.getSupportInfo();
++    SupportInfo getSupportInfo() {
++        if (mPowerHal != null) {
++            try {
++                mPowerHalVersion = mPowerHal.getInterfaceVersion();
++                if (mPowerHalVersion >= 6) {
++                    return mPowerHal.getSupportInfo();
++                }
++            } catch (RemoteException e) {
++                throw new IllegalStateException("Could not contact PowerHAL!", e);
+             }
+-        } catch (RemoteException e) {
+-            throw new IllegalStateException("Could not contact PowerHAL!", e);
+         }
+ 
+         SupportInfo supportInfo = new SupportInfo();
+diff --git a/services/tests/performancehinttests/src/com/android/server/power/hint/HintManagerServiceTest.java b/services/tests/performancehinttests/src/com/android/server/power/hint/HintManagerServiceTest.java
+index 875c85d74..06375a653 100644
+--- a/services/tests/performancehinttests/src/com/android/server/power/hint/HintManagerServiceTest.java
++++ b/services/tests/performancehinttests/src/com/android/server/power/hint/HintManagerServiceTest.java
+@@ -343,12 +343,16 @@ public class HintManagerServiceTest {
+     }
+ 
+     private HintManagerService createService() {
++        return createService(mIPowerMock);
++    }
++
++    private HintManagerService createService(IPower powerHal) {
+         mService = new HintManagerService(mContext, new Injector() {
+             NativeWrapper createNativeWrapper() {
+                 return mNativeWrapperMock;
+             }
+             IPower createIPower() {
+-                return mIPowerMock;
++                return powerHal;
+             }
+             IActivityManager getIActivityManager() {
+                 return mIActivityManagerMock;
+@@ -387,6 +391,18 @@ public class HintManagerServiceTest {
+         assertThat(service.mHintSessionPreferredRate).isEqualTo(DEFAULT_HINT_PREFERRED_RATE);
+     }
+ 
++    @Test
++    public void testInitializeServiceWithoutPowerHal() {
++        when(mNativeWrapperMock.halGetHintSessionPreferredRate()).thenReturn(-1L);
++
++        HintManagerService service = createService(null);
++
++        SupportInfo supportInfo = service.getSupportInfo();
++        assertFalse(supportInfo.usesSessions);
++        assertFalse(supportInfo.headroom.isCpuSupported);
++        assertFalse(supportInfo.headroom.isGpuSupported);
++    }
++
+     @Test
+     public void testCreateHintSessionInvalidPid() throws Exception {
+         HintManagerService service = createService();

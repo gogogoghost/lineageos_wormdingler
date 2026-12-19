@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# drm_hwcomposer opens the primary card by path.
+allow hal_graphics_composer_default gpu_device:dir search;
+
+# Match AOSP Cuttlefish's drm_hwcomposer listener for DRM hotplug notifications.
+allow hal_graphics_composer_default self:netlink_kobject_uevent_socket { bind create read };
+
+# drm_hwcomposer's libui queries IAllocator and loads its Stable-C mapper.
+hal_client_domain(hal_graphics_composer_default, hal_graphics_allocator)
+
+# minigbm enumerates DRM nodes and inspects primary node metadata.
+allow hal_graphics_allocator_default gpu_device:dir r_dir_perms;
+allow hal_graphics_allocator_default graphics_device:chr_file getattr;
+
+# Mesa enumerates primary-node metadata when starting the boot animation.
+allow bootanim graphics_device:chr_file getattr;

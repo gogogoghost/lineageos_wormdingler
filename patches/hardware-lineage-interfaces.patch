@@ -1,0 +1,35 @@
+diff --git a/camera/aidl/device/CameraDeviceSession.cpp b/camera/aidl/device/CameraDeviceSession.cpp
+index 8cc0190..1ca2279 100644
+--- a/camera/aidl/device/CameraDeviceSession.cpp
++++ b/camera/aidl/device/CameraDeviceSession.cpp
+@@ -496,24 +496,12 @@ void CameraDeviceSession::ResultBatcher::sendBatchShutterCbsLocked(
+     batch->mShutterMsgs.clear();
+ }
+ 
+-void CameraDeviceSession::ResultBatcher::freeReleaseFences(std::vector<CaptureResult>& results) {
+-    for (auto& result : results) {
+-        if (::android::makeFromAidl(result.inputBuffer.releaseFence) != nullptr) {
+-            native_handle_t* handle = const_cast<native_handle_t*>(
+-                    ::android::makeFromAidl(result.inputBuffer.releaseFence));
+-            native_handle_close(handle);
+-            native_handle_delete(handle);
+-        }
+-        for (auto& buf : result.outputBuffers) {
+-            if (::android::makeFromAidl(buf.releaseFence) != nullptr) {
+-                native_handle_t* handle =
+-                        const_cast<native_handle_t*>(::android::makeFromAidl(buf.releaseFence));
+-                native_handle_close(handle);
+-                native_handle_delete(handle);
+-            }
+-        }
+-    }
+-    return;
++void CameraDeviceSession::ResultBatcher::freeReleaseFences(
++        std::vector<CaptureResult>& /* results */) {
++    // The release fence FDs are owned by the AIDL NativeHandles in the
++    // results and are closed when the results are destroyed. Closing them
++    // here as well closed every fence twice, and could close an unrelated
++    // FD that had reused the number in between.
+ }
+ 
+ void CameraDeviceSession::ResultBatcher::moveStreamBuffer(StreamBuffer&& src, StreamBuffer& dst) {

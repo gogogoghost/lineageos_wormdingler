@@ -1,0 +1,16 @@
+diff --git a/healthd/BatteryMonitor.cpp b/healthd/BatteryMonitor.cpp
+index 719f745..98998f5 100644
+--- a/healthd/BatteryMonitor.cpp
++++ b/healthd/BatteryMonitor.cpp
+@@ -346,6 +346,11 @@ static BatteryMonitor::PowerSupplyType readRawPowerSupplyType(const String8& pat
+ }
+ 
+ static BatteryMonitor::PowerSupplyType readPowerSupplyType(String8& path, const char* const name) {
++    // The kernel HID input driver uses hid-* names for device-scoped batteries.
++    // InputManager reads these supplies independently of the system battery HAL.
++    if (strncmp(name, "hid-", 4) == 0) {
++        return BatteryMonitor::ANDROID_POWER_SUPPLY_TYPE_UNKNOWN;
++    }
+     path.clear();
+     path.appendFormat("%s/%s/type", POWER_SUPPLY_SYSFS_PATH, name);
+     auto out = readRawPowerSupplyType(path);

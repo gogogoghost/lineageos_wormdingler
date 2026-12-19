@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+allow mediacodec device:dir r_dir_perms;
+allow mediacodec appdomain:memfd_file { getattr map read write };
+get_prop(mediacodec, vendor_wormdingler_codec2_prop)

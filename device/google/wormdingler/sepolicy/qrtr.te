@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+type wormdingler_qrtr, domain;
+type wormdingler_qrtr_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(wormdingler_qrtr)
+allow wormdingler_qrtr self:capability { net_admin sys_admin };
+allow wormdingler_qrtr self:qipcrtr_socket create_socket_perms_no_ioctl;
+allow wormdingler_qrtr self:netlink_route_socket { create nlmsg_write read write };
+
+type wormdingler_remoteproc, fs_type, sysfs_type;
+type wormdingler_remoteproc_lookup, fs_type, sysfs_type;
+type wormdingler_firmware_file, vendor_file_type, file_type;
+r_dir_file(kernel, wormdingler_firmware_file)
+allow kernel wormdingler_firmware_file:system firmware_load;
+type wormdingler_rmtfs_device, dev_type;
+type wormdingler_rmtfs_sysfs, fs_type, sysfs_type;
+type wormdingler_rmtfs_data_file, file_type, data_file_type;
+type wormdingler_rmtfs, domain;
+type wormdingler_rmtfs_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(wormdingler_rmtfs)
+allow wormdingler_rmtfs self:capability net_admin;
+allow wormdingler_rmtfs self:qipcrtr_socket create_socket_perms_no_ioctl;
+allow wormdingler_rmtfs wormdingler_rmtfs_device:chr_file rw_file_perms;
+r_dir_file(wormdingler_rmtfs, wormdingler_rmtfs_data_file)
+r_dir_file(wormdingler_rmtfs, wormdingler_rmtfs_sysfs)
+r_dir_file(wormdingler_rmtfs, wormdingler_remoteproc)
+r_dir_file(wormdingler_rmtfs, wormdingler_remoteproc_lookup)
+allow wormdingler_rmtfs wormdingler_remoteproc:file write;
+allow vendor_init wormdingler_rmtfs_data_file:dir create_dir_perms;
+
+type wormdingler_tqftp_data_file, file_type, data_file_type;
+type wormdingler_tqftp, domain;
+type wormdingler_tqftp_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(wormdingler_tqftp)
+allow wormdingler_tqftp self:qipcrtr_socket create_socket_perms_no_ioctl;
+r_dir_file(wormdingler_tqftp, wormdingler_remoteproc)
+r_dir_file(wormdingler_tqftp, wormdingler_firmware_file)
+allow wormdingler_tqftp wormdingler_tqftp_data_file:dir create_dir_perms;
+allow wormdingler_tqftp wormdingler_tqftp_data_file:file create_file_perms;
+allow vendor_init wormdingler_tqftp_data_file:dir create_dir_perms;

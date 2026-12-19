@@ -1,0 +1,169 @@
+diff --git a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+index 3738f30..dc0b13f 100644
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -15,7 +15,10 @@
+  */
+ 
+ #define LOG_TAG "AHAL_StreamAlsaMonoPipe"
++#include <chrono>
++
+ #include <Log.h>
++#include <android-base/properties.h>
+ 
+ #include <media/AidlConversionCppNdk.h>
+ 
+@@ -27,7 +30,9 @@ namespace aidl::android::hardware::audio::core {
+ 
+ StreamAlsaMonoPipe::StreamAlsaMonoPipe(StreamContext* context, const Metadata& metadata,
+                                        int readWriteRetries)
+-    : StreamAlsaBase(context, metadata, readWriteRetries) {}
++    : StreamAlsaBase(context, metadata, readWriteRetries),
++      mContinuousOutput(!mIsInput && ::android::base::GetBoolProperty(
++                                            "ro.hardware.audio.tinyalsa.continuous_output", false)) {}
+ 
+ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+     cleanupWorker();
+@@ -42,7 +47,14 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+ 
+ ::android::sp<::android::MonoPipe> StreamAlsaMonoPipe::makeSink(bool writeCanBlock) {
+     const ::android::NBAIO_Format format = getPipeFormat();
+-    auto sink = ::android::sp<::android::MonoPipe>::make(mBufferSizeFrames, format, writeCanBlock);
++    // The input thread writes whole ALSA reads while the client reads without
++    // blocking. With a pipe of a single buffer, a client read that lands
++    // before the next ALSA period completes finds it short and gets a buffer
++    // of silence. Leave room for several buffers on input.
++    // A hardware playback period can exceed the Android mixer buffer.
++    const size_t pipeFrames = mIsInput || mContinuousOutput ? mBufferSizeFrames * 4
++                                                          : mBufferSizeFrames;
++    auto sink = ::android::sp<::android::MonoPipe>::make(pipeFrames, format, writeCanBlock);
+     const ::android::NBAIO_Format offers[1] = {format};
+     size_t numCounterOffers = 0;
+     ssize_t index = sink->negotiate(offers, 1, nullptr, numCounterOffers);
+@@ -103,6 +115,12 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+     return ::android::OK;
+ }
+ 
++namespace {
++// Longer than one ALSA capture period, so that a read never times out while
++// the device is delivering data.
++constexpr int kInputReadTimeoutMs = 500;
++}  // namespace
++
+ ::android::status_t StreamAlsaMonoPipe::transfer(void* buffer, size_t frameCount,
+                                                  size_t* actualFrameCount, int32_t* latencyMs) {
+     if (mAlsaDeviceProxies.empty()) {
+@@ -114,8 +132,24 @@ StreamAlsaMonoPipe::~StreamAlsaMonoPipe() {
+     if (mIsInput) {
+         const size_t i = 0;  // For the input case, only support a single device.
+         LOG(VERBOSE) << __func__ << ": reading from sink " << i;
+-        ssize_t framesRead = mSources[i]->read(buffer, frameCount);
+-        LOG_IF(FATAL, framesRead < 0) << "Error reading from the pipe: " << framesRead;
++        // Capture data arrives in whole ALSA periods. Like a blocking ALSA
++        // read, wait for it (bounded, so a stalled device cannot hang the
++        // client) instead of returning a buffer padded with silence.
++        ssize_t framesRead = 0;
++        const auto deadline = std::chrono::steady_clock::now() +
++                              std::chrono::milliseconds(kInputReadTimeoutMs);
++        while (true) {
++            ssize_t ret = mSources[i]->read(static_cast<char*>(buffer) +
++                                                    framesRead * mFrameSizeBytes,
++                                            frameCount - framesRead);
++            LOG_IF(FATAL, ret < 0) << "Error reading from the pipe: " << ret;
++            framesRead += ret;
++            if (static_cast<size_t>(framesRead) >= frameCount || !mIoThreadIsRunning ||
++                std::chrono::steady_clock::now() >= deadline) {
++                break;
++            }
++            std::this_thread::sleep_for(std::chrono::milliseconds(2));
++        }
+         if (ssize_t framesMissing = static_cast<ssize_t>(frameCount) - framesRead;
+             framesMissing > 0) {
+             LOG(WARNING) << __func__ << ": incomplete data received, inserting " << framesMissing
+diff --git a/audio/aidl/default/alsa/UtilsAlsa.cpp b/audio/aidl/default/alsa/UtilsAlsa.cpp
+index 6332fbf..b5f6ef6 100644
+--- a/audio/aidl/default/alsa/UtilsAlsa.cpp
++++ b/audio/aidl/default/alsa/UtilsAlsa.cpp
+@@ -86,6 +86,7 @@ const AudioChannelCountToMaskMap& getSupportedChannelOutLayoutMap() {
+     static const std::set<AudioChannelLayout> supportedOutChannelLayouts = {
+             DEFINE_CHANNEL_LAYOUT_MASK(MONO),
+             DEFINE_CHANNEL_LAYOUT_MASK(STEREO),
++            DEFINE_CHANNEL_LAYOUT_MASK(QUAD),
+     };
+     static const AudioChannelCountToMaskMap outLayouts =
+             make_ChannelCountToMaskMap(supportedOutChannelLayouts);
+diff --git a/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h b/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
+index 98f4d3b..5acbd98 100644
+--- a/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
++++ b/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
+@@ -43,6 +43,9 @@ class StreamAlsaMonoPipe : public StreamAlsaBase {
+                                  int32_t* latencyMs) override;
+     void shutdown() override;
+ 
++  protected:
++    const bool mContinuousOutput;
++
+   private:
+     ::android::NBAIO_Format getPipeFormat() const;
+     ::android::sp<::android::MonoPipe> makeSink(bool writeCanBlock);
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index ac0d302..5990553 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -36,6 +36,7 @@ using aidl::android::media::audio::common::AudioDeviceType;
+ using aidl::android::media::audio::common::AudioOffloadInfo;
+ using aidl::android::media::audio::common::MicrophoneInfo;
+ using android::base::GetBoolProperty;
++using android::base::GetIntProperty;
+ 
+ namespace aidl::android::hardware::audio::core {
+ 
+@@ -121,7 +122,7 @@ StreamPrimary::StreamPrimary(StreamContext* context, const Metadata& metadata)
+             const long sleepTimeUs = std::min(totalOffsetUs, bufferDurationUs);
+             LOG(VERBOSE) << __func__ << ": sleeping for " << sleepTimeUs << " us";
+             usleep(sleepTimeUs);
+-        } else {
++        } else if (!mContinuousOutput) {
+             mSkipNextTransfer = true;
+         }
+     } else {
+@@ -177,20 +178,28 @@ bool StreamPrimary::isStubStream() {
+ // static
+ StreamPrimary::AlsaDeviceId StreamPrimary::getCardAndDeviceId(
+         const std::vector<AudioDevice>& devices) {
+-    if (devices.empty() || devices[0].address.getTag() != AudioDeviceAddress::id) {
++    if (devices.empty()) {
+         return kDefaultCardAndDeviceId;
+     }
+-    std::string deviceAddress = devices[0].address.get<AudioDeviceAddress::id>();
+-    AlsaDeviceId cardAndDeviceId;
+-    if (const size_t suffixPos = deviceAddress.rfind("CARD_");
+-        suffixPos == std::string::npos ||
+-        sscanf(deviceAddress.c_str() + suffixPos, "CARD_%d_DEV_%d", &cardAndDeviceId.first,
+-               &cardAndDeviceId.second) != 2) {
+-        return kDefaultCardAndDeviceId;
++    const auto& device = devices.front();
++    if (device.address.getTag() == AudioDeviceAddress::id) {
++        const auto& address = device.address.get<AudioDeviceAddress::id>();
++        AlsaDeviceId cardAndDeviceId;
++        if (const auto suffixPos = address.rfind("CARD_");
++            suffixPos != std::string::npos &&
++            sscanf(address.c_str() + suffixPos, "CARD_%d_DEV_%d", &cardAndDeviceId.first,
++                   &cardAndDeviceId.second) == 2) {
++            LOG(DEBUG) << __func__ << ": parsed with card id " << cardAndDeviceId.first
++                       << ", device id " << cardAndDeviceId.second;
++            return cardAndDeviceId;
++        }
++    }
++    if (device.type.type == AudioDeviceType::OUT_SPEAKER) {
++        return {kDefaultCardAndDeviceId.first,
++                GetIntProperty<int>("ro.hardware.audio.tinyalsa.speaker_device",
++                                    kDefaultCardAndDeviceId.second, 0)};
+     }
+-    LOG(DEBUG) << __func__ << ": parsed with card id " << cardAndDeviceId.first << ", device id "
+-               << cardAndDeviceId.second;
+-    return cardAndDeviceId;
++    return kDefaultCardAndDeviceId;
+ }
+ 
+ // static

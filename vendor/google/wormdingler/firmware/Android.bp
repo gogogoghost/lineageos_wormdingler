@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_firmware {
+    name: "wormdingler_fw_board_2_bin",
+    src: "ath10k/WCN3990/hw1.0/board-2.bin",
+    sub_dir: "ath10k/WCN3990/hw1.0",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_firmware_5_bin",
+    src: "ath10k/WCN3990/hw1.0/firmware-5.bin",
+    sub_dir: "ath10k/WCN3990/hw1.0",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_wlanmdsp_mbn",
+    src: "ath10k/WCN3990/hw1.0/wlanmdsp.mbn",
+    sub_dir: "ath10k/WCN3990/hw1.0",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_crbtfw32_tlv",
+    src: "qca/crbtfw32.tlv",
+    sub_dir: "qca",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_crnv32_bin",
+    src: "qca/crnv32.bin",
+    sub_dir: "qca",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_crnv32u_bin",
+    src: "qca/crnv32u.bin",
+    sub_dir: "qca",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_a630_gmu_bin",
+    src: "qcom/a630_gmu.bin",
+    sub_dir: "qcom",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_a630_sqe_fw",
+    src: "qcom/a630_sqe.fw",
+    sub_dir: "qcom",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_mba_mbn",
+    src: "qcom/sc7180-trogdor/modem-nolte/mba.mbn",
+    sub_dir: "qcom/sc7180-trogdor/modem-nolte",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_qdsp6sw_mbn",
+    src: "qcom/sc7180-trogdor/modem-nolte/qdsp6sw.mbn",
+    sub_dir: "qcom/sc7180-trogdor/modem-nolte",
+    filename_from_src: true,
+    soc_specific: true,
+}
+
+prebuilt_firmware {
+    name: "wormdingler_fw_venus_mbn",
+    src: "qcom/venus-5.4/venus.mbn",
+    sub_dir: "qcom/venus-5.4",
+    filename_from_src: true,
+    soc_specific: true,
+}

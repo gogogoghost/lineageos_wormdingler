@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+    printf 'Usage: %s ANDROID_ROOT\n' "$0" >&2
+    exit 2
+fi
+port=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+android=$(realpath -e -- "$1")
+if [[ ! -f "$android/build/envsetup.sh" || ! -d "$android/.repo" ]]; then
+    printf 'Run repo init and repo sync with the pinned manifest first.\n' >&2
+    exit 1
+fi
+
+kernel="$android/kernel/google/wormdingler"
+if [[ ! -e "$kernel/.git" ]]; then
+    git init -q "$kernel"
+    git -C "$kernel" remote add origin https://android.googlesource.com/kernel/common
+fi
+if ! git -C "$kernel" rev-parse --verify HEAD >/dev/null 2>&1; then
+    kernel_commit=$(awk '$1 == "kernel/google/wormdingler" { print $2 }' "$port/patches/series.tsv")
+    git -C "$kernel" fetch --depth=1 origin "$kernel_commit"
+    git -C "$kernel" checkout --detach "$kernel_commit"
+fi
+
+pending=()
+while IFS=$'\t' read -r project revision patch; do
+    checkout="$android/$project"
+    if [[ $(git -C "$checkout" rev-parse HEAD) != "$revision" ]]; then
+        printf '%s requires base commit %s.\n' "$project" "$revision" >&2
+        exit 1
+    fi
+    if git -C "$checkout" apply --reverse --check "$port/$patch" 2>/dev/null; then
+        continue
+    fi
+    git -C "$checkout" apply --whitespace=nowarn --check "$port/$patch"
+    pending+=("$project" "$patch")
+done < "$port/patches/series.tsv"
+
+for tree in device/google/wormdingler vendor/google/wormdingler; do
+    while IFS= read -r -d '' file; do
+        source="$port/$file"
+        dest="$android/$file"
+        if [[ -e "$dest" || -L "$dest" ]]; then
+            cmp -- "$source" "$dest"
+        else
+            mkdir -p -- "$(dirname -- "$dest")"
+            cp -p -- "$source" "$dest"
+        fi
+    done < <(cd -- "$port" && find "$tree" -type f -print0)
+done
+
+python3 "$port/scripts/fetch-vendor.py" "$android" \
+    --cache "${WORMDINGLER_DOWNLOAD_CACHE:-$android/.repo/wormdingler-downloads}"
+for ((index = 0; index < ${#pending[@]}; index += 2)); do
+    git -C "$android/${pending[index]}" apply --whitespace=nowarn "$port/${pending[index+1]}"
+done
+printf 'Wormdingler source tree ready in %s\n' "$android"

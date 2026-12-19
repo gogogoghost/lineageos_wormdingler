@@ -1,0 +1,4 @@
+# Carried patches preserve upstream changes byte for byte.
+*.patch -whitespace
+device/google/wormdingler/hal/rmtfs/** -whitespace
+device/google/wormdingler/hal/tqftpserv/** -whitespace

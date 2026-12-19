@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+type wormdingler_camera_labels, domain;
+type wormdingler_camera_labels_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(wormdingler_camera_labels)
+
+allow wormdingler_camera_labels device:dir r_dir_perms;
+allow wormdingler_camera_labels device:chr_file { getattr relabelfrom };
+allow wormdingler_camera_labels video_device:chr_file { getattr relabelto };

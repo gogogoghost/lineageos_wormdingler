@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+
+on init
+    write /sys/block/zram0/comp_algorithm lz4
+    write /proc/sys/vm/page-cluster 0
+
+on early-fs
+    start vold
+
+on fs
+    mount_all /vendor/etc/fstab.wormdingler --early
+    swapon_all /vendor/etc/fstab.wormdingler
+
+on late-fs
+    mount_all /vendor/etc/fstab.wormdingler --late
+
+on early-boot
+    chown system system /sys/class/backlight/backlight/brightness
+    chown system system /sys/class/backlight/backlight/bl_power
+    chmod 0660 /sys/class/backlight/backlight/brightness
+    chmod 0660 /sys/class/backlight/backlight/bl_power
+    exec_start wormdingler-camera-labels
+    exec_start wormdingler-mic-init
+
+service wormdingler-camera-labels /vendor/bin/wormdingler-camera-labels
+    class hal
+    user root
+    disabled
+    oneshot
+
+service wormdingler-mic-init /vendor/bin/wormdingler-mic-init
+    class hal
+    user system
+    group audio
+    disabled
+    oneshot
+
+on early-init
+    exec - root -- /vendor/bin/qrtr-cfg 1
+    start wormdingler-qrtr
+
+on post-fs-data
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    mkdir /data/vendor/rmtfs 0770 root system
+    mkdir /data/vendor/tmp 0770 root system
+    mkdir /data/vendor/readwrite 0770 root system
+    mkdir /data/vendor/readonly 0770 root system
+    mkdir /data/vendor/readonly/firmware 0770 root system
+    mkdir /data/vendor/readonly/firmware/image 0770 root system
+    start wormdingler-tqftp
+    start wormdingler-rmtfs
+    exec_background u:r:vendor_modprobe:s0 root -- /vendor/bin/modprobe -s -d /vendor/lib/modules ath10k_snoc.ko hci_uart.ko
+    exec u:r:vendor_modprobe:s0 root -- /vendor/bin/modprobe -s -d /vendor/lib/modules venus-core.ko venus-dec.ko
+
+service wormdingler-qrtr /vendor/bin/qrtr-ns -f 1
+    class core
+    user root
+    group system
+    disabled
+    oneshot
+
+service wormdingler-rmtfs /vendor/bin/rmtfs -r -s -o /data/vendor/rmtfs
+    class core
+    user root
+    group system
+    disabled
+
+service wormdingler-tqftp /vendor/bin/tqftpserv
+    class core
+    user root
+    group system
+    disabled
+
+on boot && property:ro.boot.wormdingler_crash_serial=1 && property:ro.build.type=userdebug
+    start wormdingler-crash-serial
+
+on property:sys.boot_completed=1
+    stop wormdingler-crash-serial
+
+service wormdingler-crash-serial /system/bin/logcat -b crash -v threadtime
+    class core
+    user logd
+    group log
+    seclabel u:r:logpersist:s0
+    stdio_to_kmsg
+    disabled
+    oneshot

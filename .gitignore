@@ -1,0 +1,20 @@
+# Local Android checkout and reference material
+/lineage/
+/reference/
+/collect-pmos.sh
+/deep-review.md
+
+# Build outputs and signing material
+/out/
+/artifacts/
+/downloads/
+/keys/
+/.repo/
+__pycache__/
+*.pyc
+*.img
+*.apk
+*.pk8
+*.pem
+*.vbprivk
+*.keyblock

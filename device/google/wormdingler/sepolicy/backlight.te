@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+type wormdingler_backlight, fs_type, sysfs_type;
+
+r_dir_file(hal_light_default, wormdingler_backlight)
+allow hal_light_default wormdingler_backlight:file write;
+r_dir_file(hal_graphics_composer_default, wormdingler_backlight)
+allow hal_graphics_composer_default wormdingler_backlight:file write;
+allow vendor_init wormdingler_backlight:file setattr;

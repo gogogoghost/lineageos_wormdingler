@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+ro.hardware.audio.tinyalsa.period_count u:object_r:vendor_wormdingler_audio_prop:s0 exact int
+ro.hardware.audio.tinyalsa.continuous_output u:object_r:vendor_wormdingler_audio_prop:s0 exact bool
+ro.hardware.audio.tinyalsa.speaker_device u:object_r:vendor_wormdingler_audio_prop:s0 exact int
+ro.vendor.v4l2_codec2.decoder.supported. u:object_r:vendor_wormdingler_codec2_prop:s0 prefix bool
+ro.vendor.v4l2_codec2.decode_concurrent_instances u:object_r:vendor_wormdingler_codec2_prop:s0 exact int

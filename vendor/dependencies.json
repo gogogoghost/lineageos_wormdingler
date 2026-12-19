@@ -1,0 +1,105 @@
+{
+  "trogdor": {
+    "url": "https://codeload.github.com/YAJATapps/android_vendor_google_trogdor/tar.gz/14de8d54f8c91c4831954a4a7816aeb64bd13ea1",
+    "archive": "trogdor.tar.gz",
+    "files": {
+      "firmware/ath10k/WCN3990/hw1.0/board-2.bin": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/ath10k/WCN3990/hw1.0/board-2.bin",
+        "c49d2f1894de6edc0ab0c8c9a17ca0328703747c49b6e9428f1de501c2c02c1d"
+      ],
+      "firmware/ath10k/WCN3990/hw1.0/firmware-5.bin": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin",
+        "fef6539e0127579536bc977be57a90d018b83f2931fedc3a8870fbe38d6c4127"
+      ],
+      "firmware/ath10k/WCN3990/hw1.0/wlanmdsp.mbn": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/ath10k/WCN3990/hw1.0/wlanmdsp.mbn",
+        "92e1501254e6de78c0f2e2cf091507d488b608d07e53acd14813a82744823ec2"
+      ],
+      "firmware/qca/crbtfw32.tlv": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qca/crbtfw32.tlv",
+        "4912682905b3650f31ada8f4cea31d65c9ff1659f479824ae6f2ee9ae55f1f26"
+      ],
+      "firmware/qca/crnv32.bin": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qca/crnv32.bin",
+        "eb860dc1020a48dc437c904b5ad6945e3fa114bb94f893b9634dc85868435616"
+      ],
+      "firmware/qca/crnv32u.bin": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qca/crnv32u.bin",
+        "9577e673475f1324ffa137201e067b5269aa7b9d1036b52d85fe0c1e07edbdd7"
+      ],
+      "firmware/qcom/a630_gmu.bin": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qcom/a630_gmu.bin",
+        "da8d9b1b1f5c1a0b311f32567093b4828f3c80031dd8435f91ac13c664e173a6"
+      ],
+      "firmware/qcom/a630_sqe.fw": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qcom/a630_sqe.fw",
+        "1c21b527d9183487cc550dabbb3f43e555df5a977a461934fc61f0635a9aa90c"
+      ],
+      "firmware/qcom/sc7180-trogdor/modem-nolte/mba.mbn": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qcom/sc7180-trogdor/modem-nolte/mba.mbn",
+        "a6045894f169ccf4247d48142ab5b3c6b63081193f7b39e759f6ec1c35b1357d"
+      ],
+      "firmware/qcom/sc7180-trogdor/modem-nolte/qdsp6sw.mbn": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qcom/sc7180-trogdor/modem-nolte/qdsp6sw.mbn",
+        "3fb2957ef653a0609b0a95847f06b49485bbf0d950b5fd55b45353d1c74235e2"
+      ],
+      "firmware/qcom/venus-5.4/venus.mbn": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/qcom/venus-5.4/venus.mbn",
+        "db2a2efefa7149519b36f01be8a7c37bdf21efd2f06eff5028f80d4295aef7d9"
+      ],
+      "mesa/dri_gbm.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/dri_gbm.so",
+        "88a948c0a9dcc3f83584da1c0bb40c1920356759cf16fbd3334858e3ec08be3b"
+      ],
+      "mesa/libEGL.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/libEGL.so",
+        "a2d978d7d27e35ff32c616c61718cbc96b295056cbb0081821c2294387ed0fcd"
+      ],
+      "mesa/libGLESv1_CM.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/libGLESv1_CM.so",
+        "f49a914cd871a9869ec4bd4b390a6289ce4f366508b369b84e4c40ecccf62d3b"
+      ],
+      "mesa/libGLESv2.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/libGLESv2.so",
+        "abf55df18ac4d0cfff57d3ed6a2694a07956830c8c7c6b51a65b0c096e85f27a"
+      ],
+      "mesa/libgallium_dri.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/libgallium_dri.so",
+        "e6fbdcd99cfd2482aedd9d8ff6b7eb91c2fd4d2cdfee36382ab3acbda40b656b"
+      ],
+      "mesa/libgbm_mesa.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/libgbm_mesa.so",
+        "bd005faf5bd2cbceba2b73473574ca8f012989c64d039a226b234cbd335ccb6f"
+      ],
+      "mesa/vulkan.freedreno.so": [
+        "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/mesa/vulkan.freedreno.so",
+        "0709c4ca72c8576f78d1789812288270e18379bebe151a2079a36ea2fa7d439b"
+      ]
+    }
+  },
+  "regdb": {
+    "url": "https://deb.debian.org/debian/pool/main/w/wireless-regdb/wireless-regdb_2026.09.03-1~deb13u1_all.deb",
+    "archive": "wireless-regdb_2026.09.03-1~deb13u1_all.deb",
+    "sha256": "a38e446ad81bc015c15d99e17af6c76ad1bafe507d2f28b869cbbbba86f94d55",
+    "files": {
+      "firmware/regdb/regulatory.db": [
+        "./usr/lib/firmware/regulatory.db-upstream",
+        "7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641"
+      ],
+      "firmware/regdb/regulatory.db.p7s": [
+        "./usr/lib/firmware/regulatory.db.p7s-upstream",
+        "50332f0db09b8bcc719235ec4985c27377f2cc2f42abb7b5dcf951866c5a888a"
+      ],
+      "firmware/regdb/COPYING": [
+        "./usr/share/doc/wireless-regdb/copyright",
+        "6914102d6ae511192793390e09457f79f8634be79c52eb5e40a766b007816195"
+      ]
+    }
+  },
+  "magisk": {
+    "url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk",
+    "archive": "Magisk-v31.1.apk",
+    "sha256": "89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7",
+    "destination": "magisk/Magisk-v31.1.apk"
+  }
+}

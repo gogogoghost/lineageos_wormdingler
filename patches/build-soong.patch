@@ -1,0 +1,30 @@
+diff --git a/ui/build/ninja.go b/ui/build/ninja.go
+index d608b9a..1dbe278 100644
+--- a/ui/build/ninja.go
++++ b/ui/build/ninja.go
+@@ -264,6 +264,8 @@ func runNinja(ctx Context, config Config, ninjaArgs []string) {
+ 			// Set the path to a symbolizer (e.g. llvm-symbolizer) so ASAN-based
+ 			// tools can symbolize crashes.
+ 			"ASAN_SYMBOLIZER_PATH",
++			"GOGC",
++			"GOMEMLIMIT",
+ 			"HOME",
+ 			"JAVA_HOME",
+ 			"LANG",
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index 4521b4a..6996c3b 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -215,6 +215,12 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 
+ 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
+ 	invocationEnv := make(map[string]string)
++	// Preserve explicitly selected Go heap settings across the clean bootstrap environment.
++	for _, key := range []string{"GOGC", "GOMEMLIMIT"} {
++		if value := os.Getenv(key); value != "" {
++			invocationEnv[key] = value
++		}
++	}
+ 	if pb.debugPort != "" {
+ 		//debug mode
+ 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,

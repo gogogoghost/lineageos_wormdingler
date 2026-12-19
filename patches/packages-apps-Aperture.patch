@@ -1,0 +1,16 @@
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 5d3c6fa..56d7c87 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -1402,6 +1402,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         permissionsManager.permissionStateFlow(Permission.CAMERA).collect { permissionState ->
+             if (permissionState == PermissionState.GRANTED && !initialized) {
++                // Avoid the SurfaceView/PixelCopy timeout when rebinding in a Duet 3 window.
++                if (Build.DEVICE == "wormdingler") {
++                    viewFinder.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
++                }
++
+                 // Attach CameraController to PreviewView
+                 viewFinder.controller = viewModel.cameraController
+ 

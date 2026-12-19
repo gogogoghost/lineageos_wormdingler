@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+userdebug_or_eng(`
+  # init passes /dev/kmsg_debug as stdout to the opt-in boot crash reader.
+  allow logpersist kmsg_debug_device:chr_file { getattr ioctl write };
+')

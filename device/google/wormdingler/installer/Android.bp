@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+
+sh_binary {
+    name: "wormdingler-install-emmc",
+    src: "install-emmc.sh",
+    required: ["wormdingler-install-emmc-write"],
+}
+
+cc_binary {
+    name: "wormdingler-install-emmc-write",
+    srcs: ["write-emmc.cpp"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}

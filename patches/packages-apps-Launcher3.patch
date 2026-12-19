@@ -1,0 +1,22 @@
+diff --git a/src/com/android/launcher3/widget/custom/CustomWidgetManager.java b/src/com/android/launcher3/widget/custom/CustomWidgetManager.java
+index 3fe4f8d..9fe1084 100644
+--- a/src/com/android/launcher3/widget/custom/CustomWidgetManager.java
++++ b/src/com/android/launcher3/widget/custom/CustomWidgetManager.java
+@@ -71,7 +71,7 @@ public class CustomWidgetManager implements PluginListener<CustomWidgetPlugin> {
+     private final List<CustomAppWidgetProviderInfo> mInfos = new ArrayList<>();
+ 
+     private final List<Runnable> mWidgetRefreshCallbacks = new CopyOnWriteArrayList<>();
+-    private final @NonNull AppWidgetManager mAppWidgetManager;
++    private final @Nullable AppWidgetManager mAppWidgetManager;
+ 
+     @Inject
+     CustomWidgetManager(@ApplicationContext Context context,
+@@ -174,6 +174,8 @@ public class CustomWidgetManager implements PluginListener<CustomWidgetPlugin> {
+ 
+     @Nullable
+     private CustomAppWidgetProviderInfo getAndAddInfo(ComponentName cn) {
++        if (mAppWidgetManager == null) return null;
++
+         for (CustomAppWidgetProviderInfo info : mInfos) {
+             if (info.provider.equals(cn)) return info;
+         }

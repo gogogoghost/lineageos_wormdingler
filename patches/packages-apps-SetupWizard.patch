@@ -1,0 +1,35 @@
+diff --git a/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt b/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
+index 0b721aa..1fa1813 100644
+--- a/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
++++ b/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
+@@ -126,6 +126,12 @@ class FinishActivity : BaseSetupWizardActivity() {
+ 
+     private fun applyHomeAffordance() {
+         if (usesGestureNavigation()) {
++            swipeHintIcon.visibility = View.GONE
++            swipeHintText.visibility = View.GONE
++            findViewById<View>(R.id.finish_setup_button).apply {
++                visibility = View.VISIBLE
++                setOnClickListener { onNextPressed() }
++            }
+             return
+         }
+         val hintResId =
+diff --git a/app/src/main/res/layout/finish_activity.xml b/app/src/main/res/layout/finish_activity.xml
+index 648960e..96ba575 100644
+--- a/app/src/main/res/layout/finish_activity.xml
++++ b/app/src/main/res/layout/finish_activity.xml
+@@ -60,6 +60,13 @@
+                 android:text="@string/swipe_up_to_go_home"
+                 android:textAppearance="?attr/textAppearanceBodyMedium"
+                 android:textSize="@dimen/swipe_hint_text_size" />
++
++            <com.google.android.material.button.MaterialButton
++                android:id="@+id/finish_setup_button"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="@string/start"
++                android:visibility="gone" />
+         </LinearLayout>
+ 
+     </LinearLayout>

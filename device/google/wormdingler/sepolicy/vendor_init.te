@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+set_prop(vendor_init, vendor_wormdingler_codec2_prop)
+set_prop(vendor_init, vendor_wormdingler_audio_prop)

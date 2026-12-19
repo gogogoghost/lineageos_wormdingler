@@ -1,0 +1,5 @@
+service vendor.thermal-wormdingler /vendor/bin/hw/android.hardware.thermal-service.wormdingler
+    class hal
+    user system
+    group system
+    interface aidl android.hardware.thermal.IThermal/default

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+/dev/block/by-name/metadata                              u:object_r:metadata_block_device:s0
+/dev/block/by-name/misc                                  u:object_r:misc_block_device:s0
+/dev/block/by-name/super                                 u:object_r:super_block_device:s0
+/dev/block/by-name/userdata                              u:object_r:userdata_block_device:s0
+/dev/block/zram0                                         u:object_r:swap_block_device:s0
+/dev/dri                                                  u:object_r:gpu_device:s0
+/dev/dri/card[0-9]+                                        u:object_r:graphics_device:s0
+/dev/dri/renderD[0-9]+                                    u:object_r:gpu_device:s0
+/dev/media[0-9]+                                          u:object_r:video_device:s0
+/dev/v4l-subdev[0-9]+                                     u:object_r:video_device:s0
+/dev/qcom_rmtfs_mem[0-9]+                                  u:object_r:wormdingler_rmtfs_device:s0
+/vendor/bin/qrtr-(cfg|ns)                                  u:object_r:wormdingler_qrtr_exec:s0
+/vendor/bin/rmtfs                                         u:object_r:wormdingler_rmtfs_exec:s0
+/vendor/bin/tqftpserv                                     u:object_r:wormdingler_tqftp_exec:s0
+/vendor/bin/wormdingler-mic-init                          u:object_r:wormdingler_mic_init_exec:s0
+/vendor/bin/wormdingler-camera-labels                     u:object_r:wormdingler_camera_labels_exec:s0
+/vendor/bin/hw/android\.hardware\.media\.c2-service-v4l2 u:object_r:mediacodec_exec:s0
+/vendor/bin/hw/android\.hardware\.graphics\.allocator-service\.minigbm u:object_r:hal_graphics_allocator_default_exec:s0
+/vendor/bin/hw/android\.hardware\.camera\.provider-service\.lineage u:object_r:hal_camera_default_exec:s0
+/vendor/firmware(/.*)?                                    u:object_r:wormdingler_firmware_file:s0
+/vendor/lib64/(libdrm|libgallium_dri|libgbm_mesa|dri_gbm|libminigbm_gralloc)\.so u:object_r:same_process_hal_file:s0
+/vendor/lib64/hw/(vulkan\.freedreno|(gralloc|mapper)\.minigbm)\.so u:object_r:same_process_hal_file:s0
+/data/vendor/rmtfs(/.*)?                                  u:object_r:wormdingler_rmtfs_data_file:s0
+/data/vendor/(readonly|readwrite|tmp)(/.*)?               u:object_r:wormdingler_tqftp_data_file:s0
+/vendor/bin/hw/android\.hardware\.thermal-service\.wormdingler    u:object_r:hal_thermal_default_exec:s0
