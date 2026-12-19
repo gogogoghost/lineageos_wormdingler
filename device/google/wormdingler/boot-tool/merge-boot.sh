@@ -50,9 +50,16 @@ if [ ! -s "$work/magiskboot" ]; then
 fi
 
 unsigned="$work/unsigned-kern-a.bin"
+signed="$work/signed-kern-a.bin"
 mkdir -p "$(dirname "$output")"
 "$tool" merge "$source" "$patched" "$unsigned"
-"$work/magiskboot" sign-chromeos "$unsigned" "$output"
+"$work/magiskboot" sign-chromeos "$unsigned" "$signed"
+if ! "$tool" check-config "$source" "$signed"; then
+    echo "Refusing to create KERN-A: the available Magisk signer dropped the ChromeOS vboot config." >&2
+    echo "A vboot-aware signer is required before this output can be flashed." >&2
+    exit 1
+fi
+mv "$signed" "$output"
 chmod 0644 "$output"
 "$tool" extract "$output" "$work/verify" >/dev/null
 test -s "$work/verify/boot.img"

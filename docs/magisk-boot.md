@@ -44,8 +44,8 @@ sync
 /system/bin/wormdingler-merge-boot PATCHED_BOOT OUTPUT_KERN-A SOURCE_KERN-A
 ~~~
 
-合并时会检查 Android boot header、ramdisk gzip、DTB、FIT 节点和输出容量。Magisk App 如果改写了无法作为 LZ4 FIT kernel 使用的内核，脚本会拒绝生成镜像，避免产生不可启动的 KERN-A。
+合并时会检查 Android boot header、ramdisk gzip、DTB、FIT 节点和输出容量。Magisk App 如果改写了无法作为 LZ4 FIT kernel 使用的内核，脚本会拒绝生成镜像。脚本还会比较输出与源 KERN-A 的 ChromeOS vboot 配置区。仅能调用 MagiskBoot `sign-chromeos` 的系统会因为该命令重建空配置区而拒绝生成输出，避免产生只有背光、无法进入 Android init 的 KERN-A。
 
 ## 重要限制
 
-普通 Android boot image 不能直接由 Duet 3 的 Depthcharge 启动。设备仍然需要 ChromeOS vboot KERN-A，合并脚本的最后一步签名是启动格式的一部分。签名使用系统内 Magisk APK 自带的开发者密钥，用户不需要维护单独的密钥文件。
+普通 Android boot image 不能直接由 Duet 3 的 Depthcharge 启动。设备仍然需要 ChromeOS vboot KERN-A，合并脚本的最后一步签名是启动格式的一部分。签名需要使用能够保留 ChromeOS vboot 配置区的 vboot signer。Magisk APK 自带的 `sign-chromeos` 只适合生成默认空配置的 ChromeOS kernel body，不能单独用于本设备的 KERN-A 合并流程。

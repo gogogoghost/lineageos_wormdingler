@@ -31,6 +31,9 @@ constexpr size_t kBootV2HeaderSize = 1660;
 struct VbootInfo {
     size_t body_offset;
     size_t body_size;
+    uint64_t body_load_address;
+    uint64_t bootloader_address;
+    uint64_t bootloader_size;
 };
 
 struct BootParts {
@@ -148,14 +151,76 @@ bool ParseVboot(const std::vector<uint8_t>& image, VbootInfo* info) {
     const uint8_t* preamble = image.data() + key_size;
     const uint64_t preamble_size = ReadLe64(preamble + kVbootPreambleSizeOffset);
     const uint64_t body_size = ReadLe64(preamble + kVbootBodyDataSizeOffset);
+    const uint64_t body_load_address = ReadLe64(preamble + 48);
+    const uint64_t bootloader_address = ReadLe64(preamble + 56);
+    const uint64_t bootloader_size = ReadLe64(preamble + 64);
     const uint64_t body_offset = key_size + preamble_size;
-    if (preamble_size < kVbootMinimumHeader || body_size == 0 ||
+    if (preamble_size < 116 || body_size == 0 || bootloader_size == 0 ||
         body_offset > image.size() || body_size > image.size() - body_offset) {
         std::fprintf(stderr, "Invalid ChromeOS body range\n");
         return false;
     }
+    if (bootloader_address < body_load_address ||
+        bootloader_address - body_load_address > body_size ||
+        bootloader_size > body_size - (bootloader_address - body_load_address)) {
+        std::fprintf(stderr, "Invalid ChromeOS bootloader range\n");
+        return false;
+    }
     info->body_offset = static_cast<size_t>(body_offset);
     info->body_size = static_cast<size_t>(body_size);
+    info->body_load_address = body_load_address;
+    info->bootloader_address = bootloader_address;
+    info->bootloader_size = bootloader_size;
+    return true;
+}
+
+bool ReadVbootConfig(const std::vector<uint8_t>& image, const VbootInfo& info,
+                     std::vector<uint8_t>* config) {
+    constexpr size_t kChromeOsConfigSize = 4096;
+    constexpr size_t kChromeOsParamsSize = 4096;
+    const uint64_t bootloader_offset = info.bootloader_address - info.body_load_address;
+    if (bootloader_offset < kChromeOsConfigSize + kChromeOsParamsSize) {
+        std::fprintf(stderr, "ChromeOS body has no config area\n");
+        return false;
+    }
+    const size_t config_offset = info.body_offset + static_cast<size_t>(bootloader_offset) -
+                                 kChromeOsConfigSize - kChromeOsParamsSize;
+    if (config_offset > image.size() || kChromeOsConfigSize > image.size() - config_offset) {
+        std::fprintf(stderr, "ChromeOS config area is outside the input\n");
+        return false;
+    }
+    config->assign(image.begin() + config_offset,
+                   image.begin() + config_offset + kChromeOsConfigSize);
+    return true;
+}
+
+bool CheckVbootConfig(const std::string& source, const std::string& output) {
+    std::vector<uint8_t> source_image;
+    std::vector<uint8_t> output_image;
+    VbootInfo source_info{};
+    VbootInfo output_info{};
+    if (!ReadFile(source, &source_image) || !ReadFile(output, &output_image) ||
+        !ParseVboot(source_image, &source_info) || !ParseVboot(output_image, &output_info)) {
+        return false;
+    }
+    std::vector<uint8_t> source_config;
+    std::vector<uint8_t> output_config;
+    if (!ReadVbootConfig(source_image, source_info, &source_config) ||
+        !ReadVbootConfig(output_image, output_info, &output_config)) {
+        return false;
+    }
+    if (source_config != output_config) {
+        std::fprintf(stderr,
+                     "Generated KERN-A does not preserve the ChromeOS vboot config\n");
+        return false;
+    }
+    const auto first_zero = std::find(source_config.begin(), source_config.end(), 0);
+    if (first_zero == source_config.begin()) {
+        std::fprintf(stderr, "Source KERN-A has an empty ChromeOS vboot config\n");
+        return false;
+    }
+    std::printf("ChromeOS vboot config preserved (%zu bytes)\n",
+                static_cast<size_t>(first_zero - source_config.begin()));
     return true;
 }
 
@@ -435,8 +500,9 @@ bool MergeBoot(const std::string& source, const std::string& boot_path, const st
 void Usage(const char* program) {
     std::fprintf(stderr,
                  "Usage: %s extract KERN-A OUTPUT_DIR\n"
-                 "       %s merge SOURCE_KERN-A PATCHED_BOOT OUTPUT_KERN-A\n",
-                 program, program);
+                 "       %s merge SOURCE_KERN-A PATCHED_BOOT OUTPUT_FIT\n"
+                 "       %s check-config SOURCE_KERN-A OUTPUT_KERN-A\n",
+                 program, program, program);
 }
 
 }  // namespace
@@ -447,6 +513,9 @@ int main(int argc, char** argv) {
     }
     if (argc == 5 && std::strcmp(argv[1], "merge") == 0) {
         return MergeBoot(argv[2], argv[3], argv[4]) ? 0 : 1;
+    }
+    if (argc == 4 && std::strcmp(argv[1], "check-config") == 0) {
+        return CheckVbootConfig(argv[2], argv[3]) ? 0 : 1;
     }
     Usage(argv[0]);
     return 2;
