@@ -38,7 +38,7 @@ if [[ -d "$keys/vboot" ]]; then
 fi
 cd -- "$android"
 for tool in sign_target_files_apks build_super_image avbtool unpack_bootimg lpdump lpunpack \
-            fsck.erofs wormdingler-erofs-label simg2img mke2fs mkimage fdtget futility cgpt lz4 cpio unzip zip openssl; do
+            fsck.erofs wormdingler-erofs-label simg2img mke2fs futility cgpt lz4 cpio unzip zip openssl; do
     command -v "$tool" >/dev/null || { printf 'Missing host tool: %s\n' "$tool" >&2; exit 1; }
 done
 test -s "$ANDROID_PRODUCT_OUT/userdata.img"

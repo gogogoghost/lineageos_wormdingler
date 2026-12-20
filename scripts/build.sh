@@ -18,7 +18,7 @@ fi
 
 cd -- "$android"
 export GOGC="${GOGC:-15}" GOMEMLIMIT="${GOMEMLIMIT:-10GiB}"
-export SOONG_INCREMENTAL_ANALYSIS=false
+export SOONG_INCREMENTAL_ANALYSIS="${SOONG_INCREMENTAL_ANALYSIS:-false}"
 export NINJA_HIGHMEM_NUM_JOBS="${NINJA_HIGHMEM_NUM_JOBS:-2}"
 source build/envsetup.sh
 lunch lineage_wormdingler-cp2a-user

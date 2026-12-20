@@ -1,0 +1,107 @@
+diff --git a/boot/image-android.c b/boot/image-android.c
+index 61ac312d..2e133e74 100644
+--- a/boot/image-android.c
++++ b/boot/image-android.c
+@@ -17,6 +17,33 @@
+ #define ANDROID_IMAGE_DEFAULT_RAMDISK_ADDR	0x11000000
+ 
+ static char andr_tmp_str[ANDR_BOOT_ARGS_SIZE + 1];
++static char andr_cmdline_expanded[ANDR_BOOT_ARGS_SIZE * 2 + 1];
++
++static const char *android_image_expand_uuid(const char *cmdline)
++{
++	const char *uuid = env_get("boot_part_uuid");
++	char *out = andr_cmdline_expanded;
++	char *end = out + sizeof(andr_cmdline_expanded) - 1;
++
++	if (!uuid || strlen(uuid) != 36 || !strstr(cmdline, "%U"))
++		return cmdline;
++
++	while (*cmdline && out < end) {
++		if (cmdline[0] == '%' && cmdline[1] == 'U') {
++			if (end - out < 36)
++				return cmdline;
++			memcpy(out, uuid, 36);
++			out += 36;
++			cmdline += 2;
++		} else {
++			*out++ = *cmdline++;
++		}
++	}
++	if (*cmdline)
++		return cmdline;
++	*out = '\0';
++	return andr_cmdline_expanded;
++}
+ 
+ static ulong checksum(const unsigned char *buffer, ulong size)
+ {
+@@ -224,6 +251,17 @@ static ulong android_image_get_kernel_addr(struct andr_image_data *img_data,
+ 	 * Otherwise, we will return the actual value set by the user.
+ 	 */
+ 	if (img_data->kernel_addr  == ANDROID_IMAGE_DEFAULT_KERNEL_ADDR) {
++		/*
++		 * The Android boot image is read as one blob by the Wormdingler
++		 * first stage. Keeping an uncompressed kernel in that blob makes
++		 * bootm's arm64 relocation overwrite the ramdisk and DTB. Use the
++		 * board-provided scratch address when available so the source boot
++		 * image remains intact until all components have been extracted.
++		 */
++		ulong kernel_addr = env_get_ulong("kernel_addr_r", 16, 0);
++		if (kernel_addr)
++			return kernel_addr;
++
+ 		if (comp == IH_COMP_NONE)
+ 			return img_data->kernel_ptr;
+ 		return env_get_ulong("kernel_addr_r", 16, 0);
+@@ -263,6 +301,7 @@ int android_image_get_kernel(const void *hdr,
+ 	struct andr_image_data img_data = {0};
+ 	ulong kernel_addr;
+ 	const struct legacy_img_hdr *ihdr;
++	const char *kcmdline;
+ 	ulong comp;
+ 
+ 	if (!android_image_get_data(hdr, vendor_boot_img, &img_data))
+@@ -282,6 +321,7 @@ int android_image_get_kernel(const void *hdr,
+ 	andr_tmp_str[ANDR_BOOT_NAME_SIZE] = '\0';
+ 	if (strlen(andr_tmp_str))
+ 		printf("Android's image name: %s\n", andr_tmp_str);
++	kcmdline = android_image_expand_uuid(img_data.kcmdline);
+ 
+ 	printf("Kernel load addr 0x%08lx size %u KiB\n",
+ 	       kernel_addr, DIV_ROUND_UP(img_data.kernel_size, 1024));
+@@ -292,12 +332,13 @@ int android_image_get_kernel(const void *hdr,
+ 	if (bootargs)
+ 		len += strlen(bootargs);
+ 
+-	if (*img_data.kcmdline) {
+-		printf("Kernel command line: %s\n", img_data.kcmdline);
+-		len += strlen(img_data.kcmdline) + (len ? 1 : 0); /* +1 for extra space */
++	if (*kcmdline) {
++		printf("Kernel command line: %s\n", kcmdline);
++		len += strlen(kcmdline) + (len ? 1 : 0); /* +1 for extra space */
+ 	}
+ 
+-	if (*img_data.kcmdline_extra) {
++	/* Android boot images v0-v2 have no vendor boot command line. */
++	if (img_data.kcmdline_extra && *img_data.kcmdline_extra) {
+ 		printf("Kernel extra command line: %s\n", img_data.kcmdline_extra);
+ 		len += strlen(img_data.kcmdline_extra) + (len ? 1 : 0); /* +1 for extra space */
+ 	}
+@@ -312,13 +353,13 @@ int android_image_get_kernel(const void *hdr,
+ 	if (bootargs)
+ 		strcpy(newbootargs, bootargs);
+ 
+-	if (*img_data.kcmdline) {
++	if (*kcmdline) {
+ 		if (*newbootargs) /* If there is something in newbootargs, a space is needed */
+ 			strcat(newbootargs, " ");
+-		strcat(newbootargs, img_data.kcmdline);
++		strcat(newbootargs, kcmdline);
+ 	}
+ 
+-	if (*img_data.kcmdline_extra) {
++	if (img_data.kcmdline_extra && *img_data.kcmdline_extra) {
+ 		if (*newbootargs) /* If there is something in newbootargs, a space is needed */
+ 			strcat(newbootargs, " ");
+ 		strcat(newbootargs, img_data.kcmdline_extra);

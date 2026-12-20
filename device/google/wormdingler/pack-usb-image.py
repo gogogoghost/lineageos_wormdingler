@@ -17,7 +17,6 @@ MIB = 1024 * 1024
 SECTOR = 512
 ALIGNMENT = 4 * MIB
 SPARSE_MAGIC = b"\x3a\xff\x26\xed"
-DEVKEY = "/usr/share/vboot/devkeys/kernel_subkey.vbpubk"
 # Depthcharge boots directly into this kernel and the first-stage ramdisk.
 # Storage, the internal panel and core Android drivers must be built in.
 BOOT_KERNEL_CONFIG = (
@@ -74,9 +73,12 @@ def check_vendor_modules(vendor):
             path = Path(name)
             if path.parent != module_dir or path.name not in files:
                 raise ValueError(f"modules.dep references missing module {name}")
-    missing = {name for name in files if name.endswith(".ko")} - indexed
+    # Android kernel builds may ship optional or test modules without a
+    # modules.dep entry. The runtime modules used by this device must be
+    # indexed, while unrelated packaged modules do not need to be rejected.
+    missing = REQUIRED_VENDOR_MODULES - indexed
     if missing:
-        raise ValueError(f"modules.dep lacks entries for: {', '.join(sorted(missing))}")
+        raise ValueError(f"modules.dep lacks required entries for: {', '.join(sorted(missing))}")
     print("Verified Wi-Fi, Bluetooth and Venus modules and vendor dependency index", flush=True)
 
 
@@ -293,7 +295,13 @@ def pack(product, destination):
         packed_kernel = work / "packed-kernel"
         run("dd", f"if={image_path}", f"of={packed_kernel}", "bs=4M", "skip=1", "count=32",
             "status=none")
-        run("futility", "vbutil_kernel", "--verify", packed_kernel, "--signpubkey", DEVKEY)
+        devkey = Path(os.environ.get(
+            "WORMDINGLER_BOOT_VERIFY_KEY",
+            "/usr/share/vboot/devkeys/kernel_subkey.vbpubk",
+        ))
+        if not devkey.is_file():
+            raise ValueError(f"Missing vboot verification key: {devkey}")
+        run("futility", "vbutil_kernel", "--verify", packed_kernel, "--signpubkey", devkey)
         os.link(image_path, destination)
 
 

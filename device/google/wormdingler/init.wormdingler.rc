@@ -54,6 +54,14 @@ on post-fs-data
     exec_background u:r:vendor_modprobe:s0 root -- /vendor/bin/modprobe -s -d /vendor/lib/modules ath10k_snoc.ko hci_uart.ko
     exec u:r:vendor_modprobe:s0 root -- /vendor/bin/modprobe -s -d /vendor/lib/modules venus-core.ko venus-dec.ko
 
+# The ChromeOS KERN-A partition contains only U-Boot. The standard Android
+# boot image lives in android_boot, so expose the conventional Android name
+# for tools such as Magisk. Keep KERN-A unaliased because it is a vboot
+# container and cannot be patched as an Android boot image.
+on post-fs
+    symlink /dev/block/by-name/android_boot /dev/block/by-name/boot
+    symlink /dev/block/bootdevice/by-name/android_boot /dev/block/bootdevice/by-name/boot
+
 service wormdingler-qrtr /vendor/bin/qrtr-ns -f 1
     class core
     user root

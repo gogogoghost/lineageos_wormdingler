@@ -1,0 +1,57 @@
+diff --git a/cmd/abootimg.c b/cmd/abootimg.c
+index ae7a1a7c..031bc085 100644
+--- a/cmd/abootimg.c
++++ b/cmd/abootimg.c
+@@ -67,6 +67,34 @@ exit:
+ 	return res;
+ }
+ 
++static int abootimg_get_size(int argc, char *const argv[])
++{
++	const struct andr_boot_img_hdr_v0 *hdr;
++	ulong size;
++
++	if (argc > 1)
++		return CMD_RET_USAGE;
++
++	hdr = map_sysmem(abootimg_addr(), sizeof(*hdr));
++	if (!is_android_boot_image_header(hdr)) {
++		printf("Error: Boot Image header is incorrect\n");
++		unmap_sysmem(hdr);
++		return CMD_RET_FAILURE;
++	}
++
++	size = android_image_get_end(hdr, NULL);
++	unmap_sysmem(hdr);
++	if (size == (ulong)-EINVAL || size == 0)
++		return CMD_RET_FAILURE;
++
++	if (argc == 0)
++		printf("%lu\n", size);
++	else if (env_set_hex(argv[0], size))
++		return CMD_RET_FAILURE;
++
++	return CMD_RET_SUCCESS;
++}
++
+ static int abootimg_get_recovery_dtbo(int argc, char *const argv[])
+ {
+ 	ulong addr;
+@@ -242,6 +270,8 @@ static int do_abootimg_get(struct cmd_tbl *cmdtp, int flag, int argc,
+ 	argv += 2;
+ 	if (!strcmp(param, "ver"))
+ 		return abootimg_get_ver(argc, argv);
++	else if (!strcmp(param, "size"))
++		return abootimg_get_size(argc, argv);
+ 	else if (!strcmp(param, "recovery_dtbo"))
+ 		return abootimg_get_recovery_dtbo(argc, argv);
+ 	else if (!strcmp(param, "dtb_load_addr"))
+@@ -304,6 +334,8 @@ U_BOOT_CMD(
+ 	"    - print info for all DT blobs in DTB area\n"
+ 	"abootimg get ver [varname]\n"
+ 	"    - get header version\n"
++	"abootimg get size [varname]\n"
++	"    - get the total Android boot image size in bytes\n"
+ 	"abootimg get recovery_dtbo [addr_var [size_var]]\n"
+ 	"    - get address and size (hex) of recovery DTBO area in the image\n"
+ 	"      [addr_var]: variable name to contain DTBO area address\n"

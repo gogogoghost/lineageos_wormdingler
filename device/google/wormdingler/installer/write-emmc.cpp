@@ -230,6 +230,10 @@ int main(int argc, char** argv) {
     uint8_t magic[8];
     Read(source, magic, sizeof(magic), layout.kernel, "KERN-A header");
     if (memcmp(magic, "CHROMEOS", sizeof(magic))) errx(1, "KERN-A lacks a ChromeOS keyblock");
+    Read(source, magic, sizeof(magic), layout.android_boot, "android_boot header");
+    if (memcmp(magic, "ANDROID!", sizeof(magic))) {
+        errx(1, "android_boot lacks a standard Android boot header");
+    }
     if (upgrade) {
         std::array<uint8_t, kSuperGeometryMagic.size()> geometry;
         Read(source, geometry.data(), geometry.size(), layout.super + 4096, "USB super geometry");
