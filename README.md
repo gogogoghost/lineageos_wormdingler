@@ -1,6 +1,6 @@
 # LineageOS for Lenovo Chromebook Duet 3 (wormdingler)
 
-基于官方 LineageOS 24.0 / Android 17 的 Lenovo Chromebook Duet 3 移植。目标为 SC7180、4 GB 内存、BOE 面板的 **SKU 1024**。系统采用标准平板配置，启用分屏、自由窗口、SELinux enforcing 和文件级加密。只读系统分区使用 EROFS + LZ4，数据分区使用 F2FS。
+基于官方 LineageOS 24.0 / Android 17 的 Lenovo Chromebook Duet 3 移植。目标为 SC7180、4 GB 内存、BOE 面板的 **SKU 1024**。系统采用标准平板配置，启用分屏、自由窗口、SELinux enforcing 和文件级加密。只读系统分区使用 EROFS + LZ4，数据分区使用 F2FS。启动链采用 vboot KERN-A 中的 U-Boot 第一阶段和独立 `android_boot` 第二阶段，详见[两阶段启动链](docs/two-stage-boot.md)。
 
 R9 已在 USB SSD 和内置 eMMC 上完成启动验证。实测包括前后摄像头、扬声器和麦克风、触屏和磁吸键盘触控板、传感器、Wi-Fi、蓝牙、OpenGL ES、Vulkan、H.264 / HEVC / VP9 硬解和深睡唤醒。eMMC 保留数据升级与 CQE 已实机确认。详见 [R9 验收记录](docs/r9.md)。
 

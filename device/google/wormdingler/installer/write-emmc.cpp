@@ -29,6 +29,7 @@ constexpr std::array<uint8_t, 4> kSuperGeometryMagic = {0x67, 0x44, 0x6c, 0x61};
 struct Layout {
     uint64_t capacity;
     uint64_t kernel;
+    uint64_t android_boot;
     uint64_t misc;
     uint64_t metadata;
     uint64_t super;
@@ -116,7 +117,8 @@ void WriteDisk(int source, int target, int gpt, int metadata, int zero, const La
     const uint64_t tail = l.capacity - kAlignment;
     const Region super{"super", source, l.super, l.super, l.userdata - l.super};
     const std::array payloads = {
-        Region{"KERN-A", source, l.kernel, l.kernel, l.misc - l.kernel},
+        Region{"KERN-A", source, l.kernel, l.kernel, l.android_boot - l.kernel},
+        Region{"android_boot", source, l.android_boot, l.android_boot, l.misc - l.android_boot},
         Region{"misc", zero, 0, l.misc, l.metadata - l.misc},
         Region{"metadata", metadata, 0, l.metadata, l.super - l.metadata},
         super,
@@ -171,9 +173,11 @@ void WriteDisk(int source, int target, int gpt, int metadata, int zero, const La
         };
         // Publish the signed header last. After interruption, repeat the upgrade from USB.
         write_and_verify({"KERN-A boot marker", zero, 0, l.kernel, kBootHeaderSize});
+        write_and_verify({"android_boot", source, l.android_boot, l.android_boot,
+                          l.misc - l.android_boot});
         write_and_verify(super);
         write_and_verify({"KERN-A signed payload", source, l.kernel + kBootHeaderSize,
-                          l.kernel + kBootHeaderSize, l.misc - l.kernel - kBootHeaderSize});
+                          l.kernel + kBootHeaderSize, l.android_boot - l.kernel - kBootHeaderSize});
         write_and_verify({"KERN-A signed header", source, l.kernel, l.kernel, kBootHeaderSize});
         return;
     }
@@ -199,8 +203,8 @@ void WriteDisk(int source, int target, int gpt, int metadata, int zero, const La
 }  // namespace
 
 int main(int argc, char** argv) {
-    const bool upgrade = argc == 10 && !strcmp(argv[1], "--upgrade");
-    if ((!upgrade && argc != 11) || geteuid() != 0) {
+    const bool upgrade = argc == 11 && !strcmp(argv[1], "--upgrade");
+    if ((!upgrade && argc != 12) || geteuid() != 0) {
         errx(1, "Run wormdingler-install-emmc as root.");
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -208,8 +212,10 @@ int main(int argc, char** argv) {
     const char* target_path = argv[upgrade ? 3 : 2];
     const auto sectors = argv + (upgrade ? 4 : 5);
     const Layout layout{ParseSectors(sectors[0]), ParseSectors(sectors[1]), ParseSectors(sectors[2]),
-                        ParseSectors(sectors[3]), ParseSectors(sectors[4]), ParseSectors(sectors[5])};
-    if (layout.kernel != kAlignment || layout.misc <= layout.kernel ||
+                        ParseSectors(sectors[3]), ParseSectors(sectors[4]), ParseSectors(sectors[5]),
+                        ParseSectors(sectors[6])};
+    if (layout.kernel != kAlignment || layout.android_boot <= layout.kernel ||
+        layout.misc <= layout.android_boot ||
         layout.metadata <= layout.misc || layout.super <= layout.metadata ||
         layout.userdata <= layout.super || layout.capacity <= layout.userdata ||
         layout.capacity - layout.userdata < 2 * kAlignment || layout.misc % kAlignment ||

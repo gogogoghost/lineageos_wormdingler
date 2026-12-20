@@ -49,6 +49,9 @@ export TMPDIR="$stage/tmp"
 mkdir -p -- "$TMPDIR" "$stage/input" "$stage/magisk"
 image="$stage/$name.img"
 package="$stage/$name.zip"
+WORMDINGLER_UBOOT_ENV_FILE="$stage/u-boot.env" "$board/build-u-boot.sh" > "$stage/u-boot-build.log"
+source "$stage/u-boot.env"
+export WORMDINGLER_UBOOT_BINARY WORMDINGLER_UBOOT_DTB
 
 signed="$stage/signed-target-files.zip"
 python3 "$port/scripts/sign-target-files.py" "$host" "$keys" "$unsigned" "$signed"

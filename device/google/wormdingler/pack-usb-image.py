@@ -7,6 +7,7 @@ import gzip
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -98,6 +99,11 @@ def check_fstab(ramdisk, vendor):
 
 def pack(product, destination):
     device_dir = Path(__file__).resolve().parent
+    try:
+        u_boot_binary = Path(os.environ["WORMDINGLER_UBOOT_BINARY"]).resolve(strict=True)
+        u_boot_dtb = Path(os.environ["WORMDINGLER_UBOOT_DTB"]).resolve(strict=True)
+    except KeyError as error:
+        raise ValueError(f"Missing {error.args[0]} for the U-Boot first stage")
     for name in ("boot.img", "super.img", "userdata.img"):
         source = product / name
         if not source.is_file() or not source.stat().st_size:
@@ -115,10 +121,6 @@ def pack(product, destination):
             raise ValueError(f"Boot kernel lacks built-in options: {', '.join(missing)}")
         if "CONFIG_VIDEO_QCOM_VENUS=m" not in kernel_config:
             raise ValueError("The Venus driver must load after the vendor firmware is available")
-        kernel = work / "vmlinuz.kpart"
-        run("sh", device_dir / "pack-kernel.sh", unpacked / "kernel", unpacked / "dtb",
-            unpacked / "ramdisk", kernel)
-
         super_image = raw_image(product / "super.img", work / "super.raw")
         userdata = raw_image(product / "userdata.img", work / "userdata.raw")
         report = subprocess.check_output(["lpdump", super_image], text=True)
@@ -240,6 +242,21 @@ def pack(product, destination):
         print("Verified graphics SELinux labels and audio effects configuration in vendor.img",
               flush=True)
 
+        u_boot_config = work / "u-boot-cmdline.txt"
+        u_boot_config.write_text("console=ttyMSM0,115200n8\n")
+        kernel = work / "vmlinuz.kpart"
+        run("sh", device_dir / "pack-uboot-kernel.sh", u_boot_binary, u_boot_dtb,
+            u_boot_config, kernel)
+        android_boot = work / "android_boot.img"
+        android_boot_size = 64 * MIB
+        with android_boot.open("wb") as target, (product / "boot.img").open("rb") as source:
+            shutil.copyfileobj(source, target)
+            target.truncate(android_boot_size)
+        if (product / "boot.img").stat().st_size > android_boot_size:
+            raise ValueError("The Android second-stage boot image exceeds the android_boot partition")
+        print("Packed U-Boot first stage and a fixed-size Android second-stage boot image",
+              flush=True)
+
         metadata = work / "metadata.img"
         with metadata.open("wb") as image:
             image.truncate(64 * MIB)
@@ -247,6 +264,7 @@ def pack(product, destination):
 
         partitions = (
             ("KERN-A", "kernel", 128 * MIB, kernel),
+            ("android_boot", "data", 64 * MIB, android_boot),
             ("misc", "data", 16 * MIB, None),
             ("metadata", "data", 64 * MIB, metadata),
             ("super", "data", align_up(super_image.stat().st_size), super_image),

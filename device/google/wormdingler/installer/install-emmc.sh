@@ -18,7 +18,7 @@ partition_field() {
 check_upgrade_layout() {
     sgdisk --verify "$target" || fail 'The existing eMMC GPT did not pass verification.'
     index=1
-    for label in KERN-A misc metadata super userdata; do
+    for label in KERN-A android_boot misc metadata super userdata; do
         source_part="$source_sys/${source##*/}$index"
         target_part="$target_sys/${target##*/}p$index"
         [ -r "$target_part/uevent" ] && [ "$(partition_field "$target_part" PARTNAME)" = "$label" ] ||
@@ -47,12 +47,13 @@ create_gpt() {
     truncate -s "$capacity_bytes" "$work/gpt"
     # Match the ChromeOS GPT types and attributes set by the Linux disk writer.
     sgdisk --clear --set-alignment=1 \
-        --new="1:$kernel:$((misc - 1))" --change-name=1:KERN-A --typecode=1:7f00 \
+        --new="1:$kernel:$((android_boot - 1))" --change-name=1:KERN-A --typecode=1:7f00 \
         --attributes=1:=:0x010f000000000000 \
-        --new="2:$misc:$((metadata - 1))" --change-name=2:misc --typecode=2:8300 \
-        --new="3:$metadata:$((super - 1))" --change-name=3:metadata --typecode=3:8300 \
-        --new="4:$super:$((userdata - 1))" --change-name=4:super --typecode=4:8300 \
-        --new="5:$userdata:$((end - 1))" --change-name=5:userdata --typecode=5:8300 \
+        --new="2:$android_boot:$((misc - 1))" --change-name=2:android_boot --typecode=2:8300 \
+        --new="3:$misc:$((metadata - 1))" --change-name=3:misc --typecode=3:8300 \
+        --new="4:$metadata:$((super - 1))" --change-name=4:metadata --typecode=4:8300 \
+        --new="5:$super:$((userdata - 1))" --change-name=5:super --typecode=5:8300 \
+        --new="6:$userdata:$((end - 1))" --change-name=6:userdata --typecode=6:8300 \
         "$work/gpt"
     # Mirror cgpt boot -p -i 1 by writing KERN-A's new GUID into the protective MBR.
     dd if="$work/gpt" of="$work/gpt" bs=1 skip=1040 seek=424 count=16 conv=notrunc status=none
@@ -82,7 +83,7 @@ main() {
 
     offset=$alignment
     index=1
-    for label in KERN-A misc metadata super userdata; do
+    for label in KERN-A android_boot misc metadata super userdata; do
         part="$source_sys/${source##*/}$index"
         [ "$(partition_field "$part" PARTNAME)" = "$label" ] || fail "Unexpected USB partition $index."
         [ "$(cat "$part/start")" = "$offset" ] || fail "Unexpected start of USB $label."
@@ -91,6 +92,7 @@ main() {
                 boot_uuid=$(partition_field "$part" PARTUUID | tr '[:upper:]' '[:lower:]')
                 [ "$boot_uuid" = "$uuid" ] || fail 'USB KERN-A does not match the boot UUID.'
                 kernel=$offset ;;
+            android_boot) android_boot=$offset ;;
             misc) misc=$offset ;;
             metadata) metadata=$offset ;;
             super)
@@ -131,11 +133,11 @@ main() {
         --plan-upgrade|--upgrade)
             check_upgrade_layout
             printf 'Preserved userdata: %s MiB\n' "$((target_size / 2048))"
-            printf '%s\n' 'Upgrade replaces KERN-A and super. It preserves GPT, misc, metadata and userdata.'
+            printf '%s\n' 'Upgrade replaces KERN-A, android_boot and super. It preserves GPT, misc, metadata and userdata.'
             [ "$1" = --upgrade ] || return 0
             [ "$(getprop sys.boot_completed)" = 1 ] || fail 'Finish booting into Android before upgrading.'
             wormdingler-install-emmc-write --upgrade "$source" "$target" \
-                "$capacity" "$kernel" "$misc" "$metadata" "$super" "$userdata"
+                "$capacity" "$kernel" "$android_boot" "$misc" "$metadata" "$super" "$userdata"
             printf '%s\n' 'Upgrade verified. Shut down Android, remove the USB drive, then power on.'
             return 0
             ;;
@@ -155,7 +157,7 @@ main() {
     mke2fs -q -F -t ext4 -b 4096 -L metadata -E lazy_itable_init=0,lazy_journal_init=0 "$work/metadata"
 
     wormdingler-install-emmc-write "$source" "$target" "$work/gpt" "$work/metadata" \
-        "$capacity" "$kernel" "$misc" "$metadata" "$super" "$userdata"
+        "$capacity" "$kernel" "$android_boot" "$misc" "$metadata" "$super" "$userdata"
     printf '%s\n' 'Installation verified. Shut down Android, remove the USB drive, then power on.'
 }
 

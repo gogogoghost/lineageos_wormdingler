@@ -23,6 +23,7 @@ CHUNK = 4 * MIB
 FORMAT = b"wormdingler-disk-v1\n"
 PARTITIONS = (
     ("KERN-A", "kernel", "kernel.bin"),
+    ("android_boot", "data", "android_boot.img"),
     ("misc", "data", None),
     ("metadata", "data", "metadata.img"),
     ("super", "data", "super.img"),

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 
-boot=${1:-/dev/block/by-name/KERN-A}
+boot=${1:-/dev/block/by-name/android_boot}
 output=${2:-/data/local/tmp/wormdingler-boot}
 tool=/system/bin/wormdingler-boot-tool
 
@@ -26,4 +26,4 @@ echo
 echo "1. Copy $output/boot.img to a computer."
 echo "2. Select that file in Magisk App and use Install > Select and Patch a File."
 echo "3. Copy the patched image back to the device. Do not flash it as KERN-A."
-echo "4. Run wormdingler-merge-boot PATCHED_BOOT [OUTPUT_KERN-A] [SOURCE_KERN-A]."
+echo "4. Run wormdingler-merge-boot PATCHED_BOOT [OUTPUT_BOOT] [SOURCE_BOOT]."

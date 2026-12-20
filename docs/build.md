@@ -28,7 +28,7 @@ sudo apt install git-lfs curl dpkg cpio zip unzip xz-utils openssl \
 
 Depthcharge 启动分区使用 Chromebook 开发者模式可接受的 vboot 密钥。默认使用发行版的 `/usr/share/vboot/devkeys`，可通过 `WORMDINGLER_BOOT_KEYS` 指定与默认开发信任链兼容的密钥目录。Android 发布签名和 ChromeOS 启动签名分别处理。
 
-`package-release.sh` 用签名后的目标文件重建动态分区并给同一构建的启动 ramdisk 加入 Magisk。脚本保持数据加密设置，校验 DTB、内核及启动配置，再生成原始镜像和紧凑 ZIP。已有本次编译的目标文件时可以只重新执行签名封装。输出目录需使用新路径。
+`package-release.sh` 用签名后的目标文件重建动态分区并给同一构建的启动 ramdisk 加入 Magisk。脚本同时构建官方 U-Boot v2025.01，将 U-Boot 放入 vboot KERN-A，并把标准 Android boot image 放入独立的 `android_boot` 分区。脚本保持数据加密设置，校验 DTB、内核及启动配置，再生成原始镜像和紧凑 ZIP。已有本次编译的目标文件时可以只重新执行签名封装。输出目录需使用新路径。
 
 ```sh
 ./scripts/package-release.sh "$android_root" \

@@ -12,7 +12,7 @@ python3 "$writer" plan "$package" /dev/sdX
 sudo python3 "$writer" write "$package" /dev/sdX
 ```
 
-写盘工具会校验 SHA-256、生成独立的磁盘与分区 UUID，并将剩余容量分给 F2FS `userdata`。可以生成指定容量的稀疏镜像，例如 `python3 "$writer" image "$package" duet3.img --size-gib 8`。
+写盘工具会校验 SHA-256、生成独立的磁盘与分区 UUID，并将剩余容量分给 F2FS `userdata`。当前布局包含独立的 `android_boot` 分区，U-Boot 第一阶段从这里读取标准 Android boot image。可以生成指定容量的稀疏镜像，例如 `python3 "$writer" image "$package" duet3.img --size-gib 8`。
 
 ## 在 USB 系统中操作内置 eMMC
 
@@ -27,7 +27,7 @@ adb -s "$serial" shell '/debug_ramdisk/su -c "/system/bin/wormdingler-install-em
 adb -s "$serial" shell '/debug_ramdisk/su -c "/system/bin/wormdingler-install-emmc --upgrade"'
 ```
 
-升级只写入 KERN-A 和 super，保留 GPT、分区 UUID、misc、metadata 和 userdata。两处分区经直接 I/O 回读校验后输出 `Upgrade verified`。此时关机、拔掉 USB SSD，再从 eMMC 开机。如果写入中断，可从同一个 USB 重复执行 `--upgrade`。
+升级写入 KERN-A、android_boot 和 super，保留 GPT、分区 UUID、misc、metadata 和 userdata。两处分区经直接 I/O 回读校验后输出 `Upgrade verified`。此时关机、拔掉 USB SSD，再从 eMMC 开机。如果写入中断，可从同一个 USB 重复执行 `--upgrade`。
 
 ### 全新安装
 

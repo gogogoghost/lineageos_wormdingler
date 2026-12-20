@@ -42,6 +42,7 @@ struct BootParts {
     std::vector<uint8_t> dtb;
     uint32_t page_size;
     uint32_t header_version;
+    size_t image_size;
 };
 
 uint32_t ReadLe32(const uint8_t* p) {
@@ -382,6 +383,7 @@ bool ParseBootImage(const std::vector<uint8_t>& image, BootParts* parts) {
     }
     parts->page_size = page_size;
     parts->header_version = header_version;
+    parts->image_size = offset;
     return true;
 }
 
@@ -419,7 +421,22 @@ bool BuildBootImage(const std::vector<uint8_t>& kernel, const std::vector<uint8_
     return true;
 }
 
-bool MakeBoot(const std::string& input, const std::string& output_dir) {
+bool MakeAndroidBoot(const std::vector<uint8_t>& source, const std::string& output_dir) {
+    BootParts parts;
+    if (!ParseBootImage(source, &parts)) return false;
+    if (mkdir(output_dir.c_str(), 0755) != 0 && errno != EEXIST) {
+        std::perror(output_dir.c_str());
+        return false;
+    }
+    std::vector<uint8_t> boot(source.begin(), source.begin() + parts.image_size);
+    const std::string output = output_dir + "/boot.img";
+    if (!WriteFile(output, boot)) return false;
+    std::printf("Copied Android second-stage boot image: %s\n", output.c_str());
+    std::printf("Android boot image size: %zu bytes\n", boot.size());
+    return true;
+}
+
+bool MakeLegacyBoot(const std::string& input, const std::string& output_dir) {
     std::vector<uint8_t> kpart;
     VbootInfo info{};
     if (!ReadFile(input, &kpart) || !ParseVboot(kpart, &info)) {
@@ -456,7 +473,17 @@ bool MakeBoot(const std::string& input, const std::string& output_dir) {
     return true;
 }
 
-bool MergeBoot(const std::string& source, const std::string& boot_path, const std::string& output) {
+bool MakeBoot(const std::string& input, const std::string& output_dir) {
+    std::vector<uint8_t> source;
+    if (!ReadFile(input, &source)) return false;
+    if (source.size() >= 8 && std::memcmp(source.data(), "ANDROID!", 8) == 0) {
+        return MakeAndroidBoot(source, output_dir);
+    }
+    return MakeLegacyBoot(input, output_dir);
+}
+
+bool MergeLegacyBoot(const std::string& source, const std::string& boot_path,
+                     const std::string& output) {
     std::vector<uint8_t> kpart;
     std::vector<uint8_t> boot;
     VbootInfo info{};
@@ -497,10 +524,43 @@ bool MergeBoot(const std::string& source, const std::string& boot_path, const st
     return WriteFile(output, unsigned_kpart);
 }
 
+bool MergeAndroidBoot(const std::vector<uint8_t>& source, const std::vector<uint8_t>& patched,
+                      const std::string& output) {
+    BootParts original_parts;
+    BootParts patched_parts;
+    if (!ParseBootImage(source, &original_parts) || !ParseBootImage(patched, &patched_parts)) {
+        return false;
+    }
+    if (original_parts.kernel != patched_parts.kernel || original_parts.dtb != patched_parts.dtb) {
+        std::fprintf(stderr, "Patched Android boot changed the kernel or DTB; refusing to replace android_boot\n");
+        return false;
+    }
+    if (patched_parts.image_size > source.size()) {
+        std::fprintf(stderr, "Patched Android boot image exceeds the android_boot partition\n");
+        return false;
+    }
+    std::vector<uint8_t> result(patched.begin(), patched.begin() + patched_parts.image_size);
+    result.resize(source.size(), 0);
+    return WriteFile(output, result);
+}
+
+bool MergeBoot(const std::string& source, const std::string& boot_path,
+               const std::string& output) {
+    std::vector<uint8_t> source_image;
+    std::vector<uint8_t> patched_image;
+    if (!ReadFile(source, &source_image) || !ReadFile(boot_path, &patched_image)) {
+        return false;
+    }
+    if (source_image.size() >= 8 && std::memcmp(source_image.data(), "ANDROID!", 8) == 0) {
+        return MergeAndroidBoot(source_image, patched_image, output);
+    }
+    return MergeLegacyBoot(source, boot_path, output);
+}
+
 void Usage(const char* program) {
     std::fprintf(stderr,
                  "Usage: %s extract KERN-A OUTPUT_DIR\n"
-                 "       %s merge SOURCE_KERN-A PATCHED_BOOT OUTPUT_FIT\n"
+                 "       %s merge SOURCE_BOOT PATCHED_BOOT OUTPUT_BOOT\n"
                  "       %s check-config SOURCE_KERN-A OUTPUT_KERN-A\n",
                  program, program, program);
 }

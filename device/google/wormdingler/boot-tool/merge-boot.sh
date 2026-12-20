@@ -3,14 +3,14 @@
 set -eu
 
 patched=${1:-}
-output=${2:-/data/local/tmp/wormdingler-KERN-A-magisk.bin}
-source=${3:-/dev/block/by-name/KERN-A}
+output=${2:-/data/local/tmp/wormdingler-android_boot-magisk.img}
+source=${3:-/dev/block/by-name/android_boot}
 tool=/system/bin/wormdingler-boot-tool
 work=/data/local/tmp/wormdingler-merge-$$
 apk=${WORMDINGLER_MAGISK_APK:-}
 
 usage() {
-    echo "Usage: wormdingler-merge-boot PATCHED_BOOT [OUTPUT_KERN-A] [SOURCE_KERN-A]" >&2
+    echo "Usage: wormdingler-merge-boot PATCHED_BOOT [OUTPUT_BOOT] [SOURCE_BOOT]" >&2
     exit 2
 }
 
@@ -30,6 +30,24 @@ fi
 
 mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
+
+source_magic=$(dd if="$source" bs=8 count=1 2>/dev/null || true)
+if [ "$source_magic" = ANDROID! ]; then
+    mkdir -p "$(dirname "$output")"
+    "$tool" merge "$source" "$patched" "$output"
+    "$tool" extract "$output" "$work/verify" >/dev/null
+    test -s "$work/verify/boot.img"
+    sha256sum "$output" > "$output.sha256"
+    echo
+    echo "Created Android second-stage boot image: $output"
+    echo "SHA-256: $(cat "$output.sha256")"
+    echo
+    echo "Review the output before flashing. The script did not write any block device."
+    echo "To flash it after review:"
+    echo "  dd if=$output of=$source bs=4M conv=fsync"
+    echo "  sync"
+    exit 0
+fi
 
 if [ -z "$apk" ]; then
     apk=$(cmd package path --user 0 com.topjohnwu.magisk 2>/dev/null | sed -n 's/^package://p' | head -n 1)
