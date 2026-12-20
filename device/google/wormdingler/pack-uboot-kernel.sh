@@ -30,6 +30,22 @@ cleanup() {
 trap cleanup EXIT
 cp -- "$u_boot" "$work_dir/u-boot.bin"
 cp -- "$dtb" "$work_dir/board.dtb"
+python3 - "$work_dir/u-boot.bin" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+path = Path(sys.argv[1])
+data = bytearray(path.read_bytes())
+if len(data) < 64 or data[56:60] != b"ARMd":
+    raise SystemExit("U-Boot does not contain an ARM64 Linux-compatible header")
+# Depthcharge uses this header to choose a safe relocation address before
+# handing control to the FIT kernel node. U-Boot itself is position independent.
+struct.pack_into("<Q", data, 8, 0)
+struct.pack_into("<Q", data, 16, len(data))
+struct.pack_into("<Q", data, 24, 1 << 3)
+path.write_bytes(data)
+PY
 cat > "$work_dir/kernel.its" <<'FIT'
 /dts-v1/;
 / {
