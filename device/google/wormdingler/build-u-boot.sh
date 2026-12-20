@@ -13,9 +13,14 @@ else
 fi
 build_dir=${WORMDINGLER_UBOOT_BUILD:-$source_dir/build/wormdingler}
 version=${WORMDINGLER_UBOOT_VERSION:-v2025.01}
+clock_patch=$device_dir/u-boot-sc7180-clock.patch
 
 if [[ ! -d "$source_dir/.git" ]]; then
     git clone --depth=1 --branch "$version" https://source.denx.de/u-boot/u-boot.git "$source_dir"
+fi
+
+if ! grep -q 'config CLK_QCOM_SC7180' "$source_dir/drivers/clk/qcom/Kconfig"; then
+    git -C "$source_dir" apply --whitespace=nowarn "$clock_patch"
 fi
 
 env_dir=$source_dir/board/google/wormdingler
@@ -65,7 +70,18 @@ scripts_config="$source_dir/scripts/config"
 "$scripts_config" --file "$build_dir/.config" --set-str DEFAULT_ENV_FILE board/google/wormdingler/wormdingler.env
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_ADDR 0xB0000000
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_SIZE 0x07000000
-for symbol in USE_DEFAULT_ENV_FILE ANDROID_BOOT_IMAGE CMD_ABOOTIMG CMD_BCB CMD_PART CMD_MMC CMD_SCSI CMD_USB CMD_FASTBOOT FASTBOOT USB_GADGET USB_GADGET_DOWNLOAD USB_FUNCTION_FASTBOOT USB_STORAGE CMD_FS_GENERIC BOOTSTD_FULL; do
+"$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART
+"$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_ANNOUNCE
+"$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_BOARD_INIT
+"$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_MSM_GENI
+"$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_BASE 0xA88000
+"$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_CLOCK 14745600
+"$scripts_config" --file "$build_dir/.config" --set-val BAUDRATE 115200
+"$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 7
+"$scripts_config" --file "$build_dir/.config" --enable LOG_ERROR_RETURN
+"$scripts_config" --file "$build_dir/.config" --enable LOGF_FUNC
+"$scripts_config" --file "$build_dir/.config" --enable LOGF_LINE
+for symbol in USE_DEFAULT_ENV_FILE ANDROID_BOOT_IMAGE CMD_ABOOTIMG CMD_BCB CMD_PART CMD_MMC CMD_SCSI CMD_USB CMD_FASTBOOT FASTBOOT USB_GADGET USB_GADGET_DOWNLOAD USB_FUNCTION_FASTBOOT USB_STORAGE CMD_FS_GENERIC BOOTSTD_FULL CLK_QCOM_SC7180; do
     "$scripts_config" --file "$build_dir/.config" --enable "$symbol"
 done
 for symbol in DISPLAY_CPUINFO BOOTMETH_ANDROID EFI_LOADER EFI_LOADER_HII EFI_DEVICE_PATH_TO_TEXT BOOTMETH_EFI BOOTMETH_EFI_MGR CMD_BOOTEFI CMD_BOOTEFI_HELLO EFI_UNICODE_COLLATION; do

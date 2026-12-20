@@ -1,0 +1,244 @@
+diff --git a/arch/arm/mach-snapdragon/board.c b/arch/arm/mach-snapdragon/board.c
+index 75a880f0..1ea3d834 100644
+--- a/arch/arm/mach-snapdragon/board.c
++++ b/arch/arm/mach-snapdragon/board.c
+@@ -23,6 +23,7 @@
+ #include <fdt_support.h>
+ #include <init.h>
+ #include <linux/arm-smccc.h>
++#include <linux/bitops.h>
+ #include <linux/bug.h>
+ #include <linux/psci.h>
+ #include <linux/sizes.h>
+@@ -37,6 +38,20 @@
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
++#ifdef CONFIG_DEBUG_UART_BOARD_INIT
++/*
++ * The SC7180 firmware may leave QUP1-S2 clock branches gated while handing
++ * control to a ChromeOS kernel. Early GENI UART setup runs before the DM
++ * clock provider, so open the branches directly first.
++ */
++void board_debug_uart_init(void)
++{
++	const phys_addr_t gcc = 0x00100000;
++
++	setbits_le32(gcc + 0x52008, BIT(19) | BIT(20) | BIT(21) | BIT(24));
++}
++#endif
++
+ static struct mm_region rbx_mem_map[CONFIG_NR_DRAM_BANKS + 2] = { { 0 } };
+ 
+ struct mm_region *mem_map = rbx_mem_map;
+diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
+index d76fca5d..1c5abbd1 100644
+--- a/drivers/clk/qcom/Kconfig
++++ b/drivers/clk/qcom/Kconfig
+@@ -103,6 +103,14 @@ config CLK_QCOM_SC7280
+ 	  on the Snapdragon SC7280 SoC. This driver supports the clocks
+ 	  and resets exposed by the GCC hardware block.
+ 
++config CLK_QCOM_SC7180
++	bool "Qualcomm SC7180 GCC"
++	select CLK_QCOM
++	help
++	  Say Y here to enable support for the Global Clock Controller
++	  on the Snapdragon SC7180 SoC. This driver provides the clocks
++	  needed by the Wormdingler USB, eMMC and debug UART paths.
++
+ endmenu
+ 
+ endif
+diff --git a/drivers/clk/qcom/Makefile b/drivers/clk/qcom/Makefile
+index ab33f1c5..b65ab3ab 100644
+--- a/drivers/clk/qcom/Makefile
++++ b/drivers/clk/qcom/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_CLK_QCOM_IPQ4019) += clock-ipq4019.o
+ obj-$(CONFIG_CLK_QCOM_QCM2290) += clock-qcm2290.o
+ obj-$(CONFIG_CLK_QCOM_QCS404) += clock-qcs404.o
+ obj-$(CONFIG_CLK_QCOM_SC7280) += clock-sc7280.o
++obj-$(CONFIG_CLK_QCOM_SC7180) += clock-sc7180.o
+ obj-$(CONFIG_CLK_QCOM_SM6115) += clock-sm6115.o
+ obj-$(CONFIG_CLK_QCOM_SM8150) += clock-sm8150.o
+ obj-$(CONFIG_CLK_QCOM_SM8250) += clock-sm8250.o
+diff --git a/drivers/clk/qcom/clock-sc7180.c b/drivers/clk/qcom/clock-sc7180.c
+new file mode 100644
+index 00000000..4599c919
+--- /dev/null
++++ b/drivers/clk/qcom/clock-sc7180.c
+@@ -0,0 +1,174 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Minimal Qualcomm SC7180 GCC driver for first-stage U-Boot.
++ *
++ * The Linux SC7180 clock controller exposes many clocks. U-Boot only needs
++ * the clocks used by the Wormdingler debug UART, eMMC and USB host path.
++ */
++
++#include <clk-uclass.h>
++#include <dm.h>
++#include <linux/bitops.h>
++#include <dt-bindings/clock/qcom,gcc-sc7180.h>
++
++#include "clock-qcom.h"
++
++#define QUPV3_WRAP1_S2_CMD_RCGR 0x18278
++#define SDCC1_APPS_CMD_RCGR 0x12028
++#define USB30_PRIM_MASTER_CMD_RCGR 0xf01c
++#define USB30_PRIM_MOCK_UTMI_CMD_RCGR 0xf034
++#define USB3_PRIM_PHY_AUX_CMD_RCGR 0xf060
++
++static const struct freq_tbl sc7180_qup_s2_freq[] = {
++	F(7372800, CFG_CLK_SRC_GPLL0_EVEN, 1, 384, 15625),
++	F(14745600, CFG_CLK_SRC_GPLL0_EVEN, 1, 768, 15625),
++	F(19200000, CFG_CLK_SRC_CXO, 1, 0, 0),
++	F(29491200, CFG_CLK_SRC_GPLL0_EVEN, 1, 1536, 15625),
++	F(48000000, CFG_CLK_SRC_GPLL0_EVEN, 1, 4, 25),
++	F(96000000, CFG_CLK_SRC_GPLL0_EVEN, 1, 8, 25),
++	F(128000000, CFG_CLK_SRC_GPLL6, 3, 0, 0),
++	{}
++};
++
++static const struct freq_tbl sc7180_sdcc1_freq[] = {
++	F(400000, CFG_CLK_SRC_CXO, 12, 1, 4),
++	F(19200000, CFG_CLK_SRC_CXO, 1, 0, 0),
++	F(50000000, CFG_CLK_SRC_GPLL0_EVEN, 6, 0, 0),
++	F(100000000, CFG_CLK_SRC_GPLL0_EVEN, 3, 0, 0),
++	F(192000000, CFG_CLK_SRC_GPLL6, 2, 0, 0),
++	F(384000000, CFG_CLK_SRC_GPLL6, 1, 0, 0),
++	{}
++};
++
++static const struct freq_tbl sc7180_usb_master_freq[] = {
++	F(66666667, CFG_CLK_SRC_GPLL0_EVEN, 4.5, 0, 0),
++	F(133333333, CFG_CLK_SRC_GPLL0, 4.5, 0, 0),
++	F(200000000, CFG_CLK_SRC_GPLL0, 3, 0, 0),
++	F(240000000, CFG_CLK_SRC_GPLL0, 2.5, 0, 0),
++	{}
++};
++
++static const struct gate_clk sc7180_clks[] = {
++	[GCC_AGGRE_USB3_PRIM_AXI_CLK] = { 0x8201c, BIT(0), "aggre_usb3" },
++	[GCC_CFG_NOC_USB3_PRIM_AXI_CLK] = { 0x0502c, BIT(0), "cfg_noc_usb3" },
++	[GCC_QUPV3_WRAP1_S2_CLK] = { 0x52008, BIT(24), "qup1_s2" },
++	[GCC_QUPV3_WRAP_1_M_AHB_CLK] = { 0x52008, BIT(20), "qup1_m_ahb" },
++	[GCC_QUPV3_WRAP_1_S_AHB_CLK] = { 0x52008, BIT(21), "qup1_s_ahb" },
++	[GCC_SDCC1_AHB_CLK] = { 0x12008, BIT(0), "sdcc1_ahb" },
++	[GCC_SDCC1_APPS_CLK] = { 0x1200c, BIT(0), "sdcc1_apps" },
++	[GCC_USB30_PRIM_MASTER_CLK] = { 0xf010, BIT(0), "usb_master" },
++	[GCC_USB30_PRIM_MOCK_UTMI_CLK] = { 0xf018, BIT(0), "usb_mock_utmi" },
++	[GCC_USB30_PRIM_SLEEP_CLK] = { 0xf014, BIT(0), "usb_sleep" },
++	[GCC_USB3_PRIM_CLKREF_CLK] = { 0x8c010, BIT(0), "usb_clkref" },
++	[GCC_USB3_PRIM_PHY_AUX_CLK] = { 0xf050, BIT(0), "usb_phy_aux" },
++	[GCC_USB3_PRIM_PHY_COM_AUX_CLK] = { 0xf054, BIT(0), "usb_phy_com_aux" },
++	[GCC_USB3_PRIM_PHY_PIPE_CLK] = { 0xf058, BIT(0), "usb_phy_pipe" },
++	[GCC_USB_PHY_CFG_AHB2PHY_CLK] = { 0x6a004, BIT(0), "usb_ahb2phy" },
++	[130] = { 0, 0, "sec_ctrl_src" },
++};
++
++static ulong sc7180_set_rate(struct clk *clk, ulong rate)
++{
++	struct msm_clk_priv *priv = dev_get_priv(clk->dev);
++	const struct freq_tbl *freq;
++
++	switch (clk->id) {
++	case GCC_QUPV3_WRAP1_S2_CLK:
++		freq = qcom_find_freq(sc7180_qup_s2_freq, rate);
++		clk_rcg_set_rate_mnd(priv->base, QUPV3_WRAP1_S2_CMD_RCGR,
++				     freq->pre_div, freq->m, freq->n, freq->src, 16);
++		return freq->freq;
++	case GCC_SDCC1_APPS_CLK:
++		freq = qcom_find_freq(sc7180_sdcc1_freq, rate);
++		clk_rcg_set_rate_mnd(priv->base, SDCC1_APPS_CMD_RCGR,
++				     freq->pre_div, freq->m, freq->n, freq->src, 8);
++		return freq->freq;
++	case GCC_USB30_PRIM_MASTER_CLK:
++		freq = qcom_find_freq(sc7180_usb_master_freq, rate);
++		clk_rcg_set_rate_mnd(priv->base, USB30_PRIM_MASTER_CMD_RCGR,
++				     freq->pre_div, freq->m, freq->n, freq->src, 8);
++		return freq->freq;
++	case GCC_USB30_PRIM_MOCK_UTMI_CLK:
++		clk_rcg_set_rate(priv->base, USB30_PRIM_MOCK_UTMI_CMD_RCGR,
++				 1, CFG_CLK_SRC_CXO);
++		return 19200000;
++	case GCC_USB3_PRIM_PHY_AUX_CLK:
++		clk_rcg_set_rate(priv->base, USB3_PRIM_PHY_AUX_CMD_RCGR,
++				 1, CFG_CLK_SRC_CXO);
++		return 19200000;
++	default:
++		return rate;
++	}
++}
++
++static int sc7180_enable(struct clk *clk)
++{
++	struct msm_clk_priv *priv = dev_get_priv(clk->dev);
++
++	if (clk->id >= ARRAY_SIZE(sc7180_clks))
++		return 0;
++
++	switch (clk->id) {
++	case GCC_QUPV3_WRAP1_S2_CLK:
++		qcom_gate_clk_en(priv, GCC_QUPV3_WRAP1_CORE_CLK);
++		qcom_gate_clk_en(priv, GCC_QUPV3_WRAP_1_M_AHB_CLK);
++		qcom_gate_clk_en(priv, GCC_QUPV3_WRAP_1_S_AHB_CLK);
++		break;
++	case GCC_USB30_PRIM_MASTER_CLK:
++		qcom_gate_clk_en(priv, GCC_USB_PHY_CFG_AHB2PHY_CLK);
++		qcom_gate_clk_en(priv, GCC_USB3_PRIM_PHY_AUX_CLK);
++		qcom_gate_clk_en(priv, GCC_USB3_PRIM_PHY_COM_AUX_CLK);
++		qcom_gate_clk_en(priv, GCC_USB3_PRIM_CLKREF_CLK);
++		break;
++	case GCC_SDCC1_APPS_CLK:
++		qcom_gate_clk_en(priv, GCC_SDCC1_AHB_CLK);
++		break;
++	default:
++		break;
++	}
++
++	qcom_gate_clk_en(priv, clk->id);
++	return 0;
++}
++
++static const struct qcom_reset_map sc7180_resets[] = {
++	[GCC_QUSB2PHY_PRIM_BCR] = { 0x12000 },
++	[GCC_QUSB2PHY_SEC_BCR] = { 0x12004 },
++	[GCC_UFS_PHY_BCR] = { 0x77000 },
++	[GCC_USB30_PRIM_BCR] = { 0xf000 },
++	[GCC_USB3_DP_PHY_PRIM_BCR] = { 0x50008 },
++	[GCC_USB3_DP_PHY_SEC_BCR] = { 0x50014 },
++	[GCC_USB3_PHY_PRIM_BCR] = { 0x50000 },
++	[GCC_USB3_PHY_SEC_BCR] = { 0x5000c },
++	[GCC_USB3PHY_PHY_PRIM_BCR] = { 0x50004 },
++	[GCC_USB3PHY_PHY_SEC_BCR] = { 0x50010 },
++	[GCC_USB_PHY_CFG_AHB2PHY_BCR] = { 0x6a000 },
++};
++
++static const struct qcom_power_map sc7180_power_domains[] = {
++	[USB30_PRIM_GDSC] = { 0xf004 },
++};
++
++static const struct msm_clk_data sc7180_data = {
++	.clks = sc7180_clks,
++	.num_clks = ARRAY_SIZE(sc7180_clks),
++	.resets = sc7180_resets,
++	.num_resets = ARRAY_SIZE(sc7180_resets),
++	.power_domains = sc7180_power_domains,
++	.num_power_domains = ARRAY_SIZE(sc7180_power_domains),
++	.enable = sc7180_enable,
++	.set_rate = sc7180_set_rate,
++};
++
++static const struct udevice_id gcc_sc7180_of_match[] = {
++	{ .compatible = "qcom,gcc-sc7180", .data = (ulong)&sc7180_data },
++	{ }
++};
++
++U_BOOT_DRIVER(gcc_sc7180) = {
++	.name = "gcc_sc7180",
++	.id = UCLASS_NOP,
++	.of_match = gcc_sc7180_of_match,
++	.bind = qcom_cc_bind,
++	.flags = DM_FLAG_PRE_RELOC | DM_FLAG_DEFAULT_PD_CTRL_OFF,
++};
