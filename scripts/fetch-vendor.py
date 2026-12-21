@@ -3,6 +3,7 @@
 """Install the pinned binary inputs used by the Wormdingler product."""
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -62,15 +63,21 @@ def main():
         payloads.update(read_members(archive, entries["regdb"]))
     magisk = entries["magisk"]
     payloads[magisk["destination"]] = download(magisk, args.cache).read_bytes()
+    venus = entries["venus"]
+    venus_data = base64.b64decode(download(venus, args.cache).read_bytes(), validate=True)
+    payloads[venus["destination"]] = verify(venus_data, venus["payload_sha256"], venus["archive"])
 
     vendor = args.android_root / "vendor/google/wormdingler"
     for relative, data in payloads.items():
         target = vendor / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_file() and target.read_bytes() != data:
-            raise ValueError(f"Existing dependency differs from the pinned file: {target}")
-        if not target.exists():
-            target.write_bytes(data)
+        if target.is_file():
+            current = target.read_bytes()
+            if current == data:
+                continue
+            if relative != venus["destination"] or hashlib.sha256(current).hexdigest() != venus["previous_sha256"]:
+                raise ValueError(f"Existing dependency differs from the pinned file: {target}")
+        target.write_bytes(data)
     print(f"Verified {len(payloads)} pinned vendor files in {vendor}")
 
 

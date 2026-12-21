@@ -1,0 +1,70 @@
+diff --git a/arch/arm/mach-snapdragon/of_fixup.c b/arch/arm/mach-snapdragon/of_fixup.c
+--- a/arch/arm/mach-snapdragon/of_fixup.c
++++ b/arch/arm/mach-snapdragon/of_fixup.c
+@@ -23,6 +23,8 @@
+ #include <dm/of_access.h>
+ #include <dm/of.h>
+ #include <fdt_support.h>
++#include <init.h>
++#include <net.h>
+ #include <linux/errno.h>
+ #include <stdlib.h>
+ #include <time.h>
+@@ -160,6 +162,36 @@
+ {
+ 	time_call(fixup_usb_nodes);
+ 	time_call(fixup_power_domains);
++}
++
++static void fixup_bluetooth_address(void *blob)
++{
++	const void *handoff = (const void *)get_prev_bl_fdt_addr();
++	const u8 *address;
++	int dst, src, length, ret;
++
++	dst = fdt_path_offset(blob, "bluetooth0");
++	if (dst < 0 || !fdt_getprop(blob, dst, "qcom,local-bd-address-broken", NULL))
++		return;
++
++	address = fdt_getprop(blob, dst, "local-bd-address", &length);
++	if (address && length == ARP_HLEN && is_valid_ethaddr(address))
++		return;
++
++	if (!handoff || fdt_check_header(handoff))
++		return;
++	src = fdt_path_offset(handoff, "bluetooth0");
++	if (src < 0)
++		return;
++	address = fdt_getprop(handoff, src, "local-bd-address", &length);
++	if (!address || length != ARP_HLEN || !is_valid_ethaddr(address)) {
++		log_warning("Bluetooth address is absent from the firmware device tree\n");
++		return;
++	}
++
++	ret = fdt_setprop(blob, dst, "local-bd-address", address, length);
++	if (ret)
++		log_warning("Unable to pass the Bluetooth address: %s\n", fdt_strerror(ret));
+ }
+ 
+ int ft_board_setup(void *blob, struct bd_info __maybe_unused *bd)
+@@ -175,6 +207,7 @@
+ 	 * FDT passed to Linux.
+ 	 */
+ 	if (!fdt_node_check_compatible(fdt, 0, "qcom,sc7180")) {
++		fixup_bluetooth_address(blob);
+ 		fdt_for_each_node_by_compatible(node, blob, 0, "snps,dwc3") {
+ 			log_info("%s: Setting 'dr_mode' to host for Wormdingler\n",
+ 				  fdt_get_name(blob, node, NULL));
+diff --git a/boot/image-fdt.c b/boot/image-fdt.c
+--- a/boot/image-fdt.c
++++ b/boot/image-fdt.c
+@@ -668,7 +668,8 @@
+ 	if (CONFIG_IS_ENABLED(LMB) && lmb)
+ 		lmb_free(map_to_sysmem(blob), fdt_totalsize(blob));
+ 
+-	ret = fdt_shrink_to_minimum(blob, 0);
++	/* Reserve enough space for the ARM bootstage report at kernel handoff. */
++	ret = fdt_shrink_to_minimum(blob, IS_ENABLED(CONFIG_BOOTSTAGE_FDT) ? 4096 : 0);
+ 	if (ret < 0)
+ 		goto err;
+ 	of_size = ret;

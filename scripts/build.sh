@@ -23,7 +23,7 @@ export NINJA_HIGHMEM_NUM_JOBS="${NINJA_HIGHMEM_NUM_JOBS:-2}"
 source build/envsetup.sh
 lunch lineage_wormdingler-cp2a-user
 m -j"${LINEAGE_BUILD_JOBS:-8}" target-files-package userdataimage otatools fsck.erofs \
-    wormdingler-erofs-label lpdump lpunpack
+    wormdingler-erofs-label lpdump lpunpack checkpolicy sepolicy-analyze
 
 exec "$port/scripts/package-release.sh" "$android" \
     "$ANDROID_PRODUCT_OUT/obj/PACKAGING/target_files_intermediates/lineage_wormdingler-target_files.zip" \

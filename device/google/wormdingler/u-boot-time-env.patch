@@ -1,0 +1,43 @@
+diff --git a/cmd/time.c b/cmd/time.c
+--- a/cmd/time.c
++++ b/cmd/time.c
+@@ -4,6 +4,8 @@
+  */
+ 
+ #include <command.h>
++#include <env.h>
++#include <linux/math64.h>
+ 
+ static void report_time(ulong cycles)
+ {
+@@ -26,6 +28,7 @@
+ static int do_time(struct cmd_tbl *cmdtp, int flag, int argc,
+ 		   char *const argv[])
+ {
++	const char *elapsed_var = NULL;
+ 	ulong cycles = 0;
+ 	int retval = 0;
+ 	int repeatable = 0;
+@@ -33,7 +36,16 @@
+ 	if (argc == 1)
+ 		return CMD_RET_USAGE;
+ 
++	if (!strcmp(argv[1], "-o")) {
++		if (argc < 4)
++			return CMD_RET_USAGE;
++		elapsed_var = argv[2];
++		argc -= 2;
++		argv += 2;
++	}
+ 	retval = cmd_process(0, argc - 1, argv + 1, &repeatable, &cycles);
++	if (elapsed_var)
++		env_set_ulong(elapsed_var, div_u64((u64)cycles * 1000, CONFIG_SYS_HZ));
+ 	report_time(cycles);
+ 
+ 	return retval;
+@@ -41,4 +53,4 @@
+ 
+ U_BOOT_CMD(time, CONFIG_SYS_MAXARGS, 0, do_time,
+ 		"run commands and summarize execution time",
+-		"command [args...]\n");
++		"[-o elapsed_ms_var] command [args...]\n");

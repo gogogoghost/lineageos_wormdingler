@@ -30,6 +30,13 @@ export ANDROID_PRODUCT_OUT="${ANDROID_PRODUCT_OUT:-$android/out/target/product/w
 host="$ANDROID_HOST_OUT/bin"
 board="$android/device/google/wormdingler"
 apk="$android/vendor/google/wormdingler/magisk/Magisk-v31.1.apk"
+while IFS= read -r -d '' file; do
+    cmp -- "$port/$file" "$android/$file" || {
+        printf 'Android source tree is stale for %s; run scripts/prepare.sh --sync-board-files.\n' "$file" >&2
+        exit 1
+    }
+done < <(git -C "$port" ls-files -z --cached --others --exclude-standard -- \
+    device/google/wormdingler vendor/google/wormdingler)
 export PATH="$host:$android/prebuilts/jdk/jdk21/linux-x86/bin:$PATH"
 export WORMDINGLER_SERIAL_SHELL=0 WORMDINGLER_CRASH_SERIAL=0
 export WORMDINGLER_CONSOLE_LOGLEVEL=4 WORMDINGLER_SERIAL_CONSOLE=1
@@ -38,11 +45,13 @@ if [[ -d "$keys/vboot" ]]; then
 fi
 cd -- "$android"
 for tool in sign_target_files_apks build_super_image avbtool unpack_bootimg lpdump lpunpack \
-            fsck.erofs wormdingler-erofs-label simg2img mke2fs futility cgpt lz4 cpio unzip zip openssl; do
+            fsck.erofs deapexer debugfs_static wormdingler-erofs-label checkpolicy sepolicy-analyze \
+            simg2img mke2fs futility cgpt lz4 cpio unzip zip openssl; do
     command -v "$tool" >/dev/null || { printf 'Missing host tool: %s\n' "$tool" >&2; exit 1; }
 done
 test -s "$ANDROID_PRODUCT_OUT/userdata.img"
 test -s "$apk"
+python3 "$port/scripts/validate-target-files.py" "$unsigned" --product-out "$ANDROID_PRODUCT_OUT"
 stage=$(mktemp -d -- "$output/.wormdingler-release.XXXXXX")
 trap 'rm -r -- "$stage"' EXIT
 export TMPDIR="$stage/tmp"

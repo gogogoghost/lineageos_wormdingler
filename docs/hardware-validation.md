@@ -1,0 +1,68 @@
+# 硬件回归检查
+
+以下检查用于 USB 启动后的 ADB 回归。测试不需要重启设备，避免设备按默认启动顺序回到内置存储。
+
+    serial=DEVICE_IP:ADB_PORT
+    adb connect "$serial"
+    adb -s "$serial" shell getprop ro.boot.verifiedbootstate
+    adb -s "$serial" shell 'cat /proc/sys/kernel/random/boot_id; grep " /metadata " /proc/mounts'
+    adb -s "$serial" shell getprop ro.boot.uboot_timing_ms
+    adb -s "$serial" shell getenforce
+
+图形栈应报告 freedreno、FD618 和 OpenGL ES 3.2。Vulkan 复测使用 Turnip Adreno 618，检查 API 版本和 GPU buffer 传输。硬件解码使用 MediaCodec 显式选中 c2.v4l2.avc.decoder、c2.v4l2.hevc.decoder、c2.v4l2.vp8.decoder 和 c2.v4l2.vp9.decoder，通过 Surface 接收并统计输出帧。VP9 另测 1080p 播放和跳转，记录解码前后的 boot ID 并检查 Venus 固件错误。
+
+音频检查覆盖 CARD_0_DEV_1 扬声器播放和 CARD_0_DEV_0 麦克风录音。用正常媒体音量播放，并由设备旁的人确认实际有声。播放帧数和录音采样用于定位软件路径。若内核出现 SID=0x1021、MultiMedia1: bus access error 或 LPASS SMMU fault，保留 dmesg 和 AudioFlinger 日志。
+
+设备功能回归还应检查前后摄像头、触屏、磁吸键盘和触控板、USB host、加速度计与陀螺仪、Wi-Fi 连接、蓝牙 HCI、存储读写、电池温度和 Thermal HAL。缺少实体振动器的 SKU 不应把无 vibrator 节点判为构建失败。
+
+R9 的完整验收记录见 [R9 实机验收](r9.md)。发布前先运行 scripts/validate-target-files.py，再运行 scripts/package-release.sh。镜像生成后使用 .img.sha256、.zip.sha256 和 .zip.sig 完成校验。
+
+## 2026-12-21 两阶段启动回归
+
+- r7 从 USB 完成启动，Thermal HAL 上报 CPU、GPU 和电池温度。前后摄各取得 5 帧，Vulkan GPU 搬运匹配 1024/1024 个值。设备端确认系统声音可听，麦克风采样 16,000 帧。确认声音之前曾临时挂载 R9 的 tinyalsa 并重启音频 HAL。
+- 用 Surface 测试时，r7 的 H.264、HEVC、1080p VP9 分别输出 11/12、12/12、115/120 帧。VP9 测试后，`00064-PROD-1` 固件报错，旧 Venus 模块在恢复路径发生空指针异常。构建时按 [签名和封装](build.md#签名和封装) 核对固件和整套内核模块、Codec2 产物。
+- SuzyQable 的 Cr50 日志在 AP 上电后约 31 秒报告 AP UART 开启。用 [两阶段启动链](two-stage-boot.md#u-boot-内存布局) 中的 ADB 命令收集 U-Boot 各步耗时。
+- r8 从 USB 完成启动。U-Boot 读回的 USB 初始化、GPT 定位、头部读取和镜像读取分别为 6,031、76、8、170 毫秒。用 Cr50 的 AP 事件和 Linux uptime 估算，上电到 Linux 开始约 28.3 秒，AP UART 在约 31.7 秒开启。约 22 秒仍需细分 ChromeOS 固件、U-Boot 初始化和 Linux 交接。
+- r8 的 Surface 硬解复测通过 H.264 12/12、HEVC 12/12、VP8 50/50 和 1080p VP9 120/120 帧。VP9 跳转后通过 60/60 帧。测试前后 boot ID 一致。蓝牙 HCI 固件加载完成，但管理接口的已配置控制器列表为空，传给 Linux 的设备树缺少 `bluetooth0` 的 `local-bd-address`。
+- 两阶段 r9 从 USB 手动启动完成，`/metadata` 挂载自 `/dev/block/sda4`。Linux 收到 `bluetooth0` 的有效地址，Android 蓝牙状态为 `ON`，设备端确认能扫描到附近设备。r9 的 Android 第二阶段及系统分区沿用已实测的 r8 内容。
+
+### 两阶段 r9 启动实测
+
+| 区间 | 耗时 |
+| --- | ---: |
+| AP 上电到 U-Boot `board_init_f`（估算，包含 ChromeOS 固件） | 6.81 秒 |
+| U-Boot `board_init_f` 到 `main_loop` | 14.38 秒 |
+| 其中两次驱动模型初始化 `dm_f` 和 `dm_r` | 6.23 + 6.07 秒 |
+| U-Boot `main_loop` 到 `bootm_start` | 6.32 秒 |
+| 其中 USB 初始化、GPT 定位、头部及镜像读取 | 6,031 / 77 / 8 / 169 毫秒 |
+| U-Boot `bootm_start` 到 `start_kernel` | 0.124 秒 |
+| AP 上电到 Linux 启动（Cr50 与 Linux uptime 对齐估算） | 27.63 秒 |
+| AP 上电到 Cr50 开启 AP UART | 31.98 秒 |
+| Linux 启动到 Android 结束开机动画（`wm_boot_animation_done`） | 36.29 秒 |
+
+本次为开启 U-Boot 详细日志的构建，U-Boot 实测共 20.83 秒。Android 结束开机动画约在 AP 上电后 63.9 秒。`dm_f` 和 `dm_r` 包含设备绑定和初始化时的日志输出耗时。
+
+### 两阶段 r10 启动实测
+
+r10 使用 U-Boot 发布日志级别 4，保留串口和设备树中的完整 Bootstage。封装后对照 r9 原始镜像核验 KERN-A 外的区域逐字节一致。相同 USB SSD 上读取的 Bootstage、Cr50 日志和 Android 事件结果如下。
+
+| 区间 | r9 | r10 |
+| --- | ---: | ---: |
+| AP 上电到 Linux 启动（估算） | 27.63 秒 | 9.05 秒 |
+| U-Boot `board_init_f` 到 `start_kernel` | 20.83 秒 | 3.82 秒 |
+| 其中两次驱动模型初始化 | 12.30 秒 | 0.59 秒 |
+| 其中 USB 初始化 | 6.031 秒 | 2.065 秒 |
+| 其中 GPT、头部及镜像读取 | 77 / 8 / 169 毫秒 | 45 / 9 / 170 毫秒 |
+| AP 上电到 Cr50 开启 AP UART | 31.98 秒 | 13.43 秒 |
+| Linux 启动到 Android 结束开机动画 | 36.29 秒 | 38.14 秒 |
+| AP 上电到 Android 结束开机动画（估算） | 63.92 秒 | 47.19 秒 |
+
+r10 启动后仍挂载 USB 的 `/dev/block/sda4`，Linux 设备树里的蓝牙地址有效，Android 蓝牙状态为 `ON`。`android_boot` 里的 `loglevel=7` 来自旧 Android 构建，板级源码已为 `loglevel=4`。这次从 Linux 启动到开机动画结束，SuzyQable 记录了约 215 KiB 串口日志。后续封装检查 `BOOT/cmdline` 和最终 `boot.img` 头部，避免沿用详细日志参数。
+
+### 两阶段 r11 启动实测
+
+同一块 USB SSD 上，快速扫描使 USB 初始化从 2,065 毫秒降到 1,346 毫秒。GPT 定位、头部读取和镜像读取分别为 45、9、169 毫秒。U-Boot 从 3.82 秒降到 3.09 秒，上电到 Linux 从约 9.05 秒降到 8.33 秒，Linux 启动后 37.11 秒结束开机动画。该次使用原 Android 第二阶段。
+
+SELinux 为 enforcing，蓝牙状态为 `ON`，GPU 报告 FD618，前后两颗相机均已枚举，音频声卡和硬件 Codec2 服务已注册。内核启动日志未见 panic、存储 I/O 错误或 Venus 固件崩溃。快速 USB 扫描失败后的完整重扫已用 U-Boot 沙箱覆盖。
+
+随后使用全量写盘脚本更新同一块 1 TB SSD。全量包使用已实测的 r11 KERN-A，Android boot 头的 `loglevel` 改为 4，内核、DTB、Magisk ramdisk 和系统分区沿用已验收产物。主机逐字节读回 KERN-A、android_boot、metadata 和 super，确认 misc 已清空、F2FS 的两份超级块均与 928.24 GiB 的 userdata 分区一致。全量写盘后的首次启动待验收。

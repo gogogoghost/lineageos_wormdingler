@@ -1,5 +1,38 @@
+diff --git a/arch/arm/cpu/armv8/start.S b/arch/arm/cpu/armv8/start.S
+index d3a8a7c4..8ce7f9ef 100644
+--- a/arch/arm/cpu/armv8/start.S
++++ b/arch/arm/cpu/armv8/start.S
+@@ -58,6 +58,28 @@ reset:
+ .globl	save_boot_params_ret
+ save_boot_params_ret:
+ 
++/*
++ * Bring up the debug UART before PIE relocation. Depthcharge can place the
++ * payload at a different address, so repair the tiny static debug device
++ * pointer first. This gives us serial checkpoints even when relocation fails.
++ */
++#if defined(CONFIG_DEBUG_UART) && CONFIG_IS_ENABLED(SERIAL)
++	adrp	x0, __bss_start
++	add	x0, x0, #:lo12:__bss_start
++	mov	x1, #(CONFIG_SYS_INIT_SP_BSS_OFFSET & 0xffff)
++	movk	x1, #((CONFIG_SYS_INIT_SP_BSS_OFFSET >> 16) & 0xffff), lsl #16
++	add	x0, x0, x1
++	bic	sp, x0, #0xf
++	mov	x18, sp
++	str	xzr, [x18, #0x40]
++	strb	 wzr, [x18, #0x42]
++	str	xzr, [x18, #0x188]
++	adr	x0, init_dev
++	adr	x1, init_serial_data
++	str	x1, [x0, #0x38]
++	bl	debug_uart_init
++#endif
++
+ #if CONFIG_POSITION_INDEPENDENT && !defined(CONFIG_XPL_BUILD)
+ 	/* Verify that we're 4K aligned.  */
+ 	adr	x0, _start
 diff --git a/arch/arm/mach-snapdragon/board.c b/arch/arm/mach-snapdragon/board.c
-index 75a880f0..1ea3d834 100644
+index 75a880f0..1a8ccaf3 100644
 --- a/arch/arm/mach-snapdragon/board.c
 +++ b/arch/arm/mach-snapdragon/board.c
 @@ -23,6 +23,7 @@
@@ -10,7 +43,7 @@ index 75a880f0..1ea3d834 100644
  #include <linux/bug.h>
  #include <linux/psci.h>
  #include <linux/sizes.h>
-@@ -37,6 +38,20 @@
+@@ -37,6 +38,35 @@
  
  DECLARE_GLOBAL_DATA_PTR;
  
@@ -23,14 +56,202 @@ index 75a880f0..1ea3d834 100644
 +void board_debug_uart_init(void)
 +{
 +	const phys_addr_t gcc = 0x00100000;
++	const phys_addr_t tlmm = 0x03500000;
++	const phys_addr_t south = 0x00400000;
++	const phys_addr_t gpio44 = tlmm + south + 44 * 0x1000;
++	const phys_addr_t gpio45 = tlmm + south + 45 * 0x1000;
++	const phys_addr_t gpio84 = tlmm + 84 * 0x1000;
 +
 +	setbits_le32(gcc + 0x52008, BIT(19) | BIT(20) | BIT(21) | BIT(24));
++	/* QUP1-S2 UART8 uses GPIO44/45 with the qup12 mux function. */
++	clrsetbits_le32(gpio44, GENMASK(5, 2) | BIT(9), BIT(2));
++	clrsetbits_le32(gpio45, GENMASK(5, 2) | BIT(9), BIT(2));
++	/*
++	 * Wormdingler's paired Realtek USB hubs share PP3300_HUB on GPIO84.
++	 * U-Boot v2025.01 has no SC7180 TLMM pinctrl driver, so pre-enable the
++	 * rail directly before DM tries to enumerate the xHCI children.
++	 */
++	clrsetbits_le32(gpio84, GENMASK(5, 2) | GENMASK(1, 0), BIT(9));
++	setbits_le32(gpio84 + 0x4, BIT(1));
 +}
 +#endif
 +
  static struct mm_region rbx_mem_map[CONFIG_NR_DRAM_BANKS + 2] = { { 0 } };
  
  struct mm_region *mem_map = rbx_mem_map;
+@@ -92,7 +122,9 @@ static void qcom_parse_memory(void)
+ {
+ 	ofnode node;
+ 	const fdt64_t *memory;
++	const fdt64_t *external_memory;
+ 	int memsize;
++	int external_memsize;
+ 	phys_addr_t ram_end = 0;
+ 	int i, j, banks;
+ 
+@@ -107,6 +139,28 @@ static void qcom_parse_memory(void)
+ 		return;
+ 	}
+ 
++	/*
++	 * The embedded Trogdor DTB intentionally carries a zero-sized memory
++	 * node. Depthcharge supplies the real DRAM map in the handoff FDT. Keep
++	 * using the embedded DTB for devices, but source memory sizing from the
++	 * handoff when it contains a usable /memory/reg property.
++	 */
++	if (get_prev_bl_fdt_addr() &&
++	    !fdt_check_header((const void *)get_prev_bl_fdt_addr())) {
++		int ext_node;
++
++		ext_node = fdt_path_offset((const void *)get_prev_bl_fdt_addr(),
++					"/memory");
++		external_memory = fdt_getprop((const void *)get_prev_bl_fdt_addr(),
++					ext_node, "reg", &external_memsize);
++		if (external_memory && external_memsize >= 2 * sizeof(u64)) {
++			memory = external_memory;
++			memsize = external_memsize;
++			debug("Using external FDT memory map (%d bytes)\n",
++			      external_memsize);
++		}
++	}
++
+ 	banks = min(memsize / (2 * sizeof(u64)), (ulong)CONFIG_NR_DRAM_BANKS);
+ 
+ 	if (memsize / sizeof(u64) > CONFIG_NR_DRAM_BANKS * 2)
+diff --git a/arch/arm/mach-snapdragon/of_fixup.c b/arch/arm/mach-snapdragon/of_fixup.c
+index 55368dd4..7276f5b2 100644
+--- a/arch/arm/mach-snapdragon/of_fixup.c
++++ b/arch/arm/mach-snapdragon/of_fixup.c
+@@ -41,6 +41,12 @@ static int fixup_qcom_dwc3(struct device_node *glue_np)
+ 
+ 	debug("Fixing up %s\n", glue_np->name);
+ 
++	/* SC7180 has a usable QMP USB3 PHY in this first-stage build. */
++	if (of_device_is_compatible(glue_np, "qcom,sc7180-dwc3", NULL, NULL)) {
++		log_debug("Keeping SC7180 SuperSpeed PHY configuration\n");
++		return 0;
++	}
++
+ 	/* Tell the glue driver to configure the wrapper for high-speed only operation */
+ 	ret = of_write_prop(glue_np, "qcom,select-utmi-as-pipe-clk", 0, NULL);
+ 	if (ret) {
+@@ -161,8 +167,24 @@ int ft_board_setup(void *blob, struct bd_info __maybe_unused *bd)
+ 	struct fdt_header *fdt = blob;
+ 	int node;
+ 
+-	/* We only want to do this fix-up for the RB1 board, quick return for all others */
+-	if (!fdt_node_check_compatible(fdt, 0, "qcom,qrb4210-rb2"))
++	/*
++	 * The Android boot image may carry a Linux DTB whose DWC3 role was
++	 * changed to peripheral by the firmware hand-off. Wormdingler's USB-C
++	 * path contains a fixed internal hub and is the storage host used by
++	 * the second-stage Android system, so preserve host mode in the final
++	 * FDT passed to Linux.
++	 */
++	if (!fdt_node_check_compatible(fdt, 0, "qcom,sc7180")) {
++		fdt_for_each_node_by_compatible(node, blob, 0, "snps,dwc3") {
++			log_info("%s: Setting 'dr_mode' to host for Wormdingler\n",
++				  fdt_get_name(blob, node, NULL));
++			fdt_setprop_string(fdt, node, "dr_mode", "host");
++		}
++		return 0;
++	}
++
++	/* The RB1 board uses OTG mode. */
++	if (fdt_node_check_compatible(fdt, 0, "qcom,qrb4210-rb2"))
+ 		return 0;
+ 
+ 	fdt_for_each_node_by_compatible(node, blob, 0, "snps,dwc3") {
+diff --git a/common/usb_onboard_hub.c b/common/usb_onboard_hub.c
+index 7fe62b04..3869d62f 100644
+--- a/common/usb_onboard_hub.c
++++ b/common/usb_onboard_hub.c
+@@ -147,8 +147,15 @@ static int usb_onboard_hub_probe(struct udevice *dev)
+ 
+ 	ret = device_get_supply_regulator(dev, "vdd-supply", &hub->vdd);
+ 	if (ret && ret != -ENOENT) {
+-		dev_err(dev, "can't get vdd-supply: %d\n", ret);
+-		return ret;
++		if (ofnode_device_is_compatible(dev_ofnode(dev), "usbbda,5411") ||
++		    ofnode_device_is_compatible(dev_ofnode(dev), "usbbda,411")) {
++			/* GPIO84 was enabled in board_debug_uart_init(). */
++			dev_warn(dev, "using pre-enabled Realtek hub rail (%d)\n", ret);
++			ret = 0;
++		} else {
++			dev_err(dev, "can't get vdd-supply: %d\n", ret);
++			return ret;
++		}
+ 	}
+ 
+ 	if (hub->vdd) {
+@@ -172,15 +179,15 @@ static int usb_onboard_hub_probe(struct udevice *dev)
+ 	}
+ 	return 0;
+ err:
+-	dm_gpio_set_value(hub->reset_gpio, 0);
++	if (hub->reset_gpio)
++		dm_gpio_set_value(hub->reset_gpio, 0);
+ 	return ret;
+ }
+ 
+ static int usb_onboard_hub_bind(struct udevice *dev)
+ {
+ 	struct ofnode_phandle_args phandle;
+-	const void *fdt = gd->fdt_blob;
+-	int ret, off;
++	int ret;
+ 
+ 	ret = dev_read_phandle_with_args(dev, "peer-hub", NULL, 0, 0, &phandle);
+ 	if (ret == -ENOENT) {
+@@ -193,9 +200,10 @@ static int usb_onboard_hub_bind(struct udevice *dev)
+ 		return ret;
+ 	}
+ 
+-	off = ofnode_to_offset(phandle.node);
+-	ret = fdt_node_check_compatible(fdt, off, "usb424,5744");
+-	if (!ret)
++	/* SC7180 Trogdor uses a paired Realtek RTS5411 hub. */
++	if (ofnode_device_is_compatible(phandle.node, "usb424,5744") ||
++	    ofnode_device_is_compatible(phandle.node, "usbbda,5411") ||
++	    ofnode_device_is_compatible(phandle.node, "usbbda,411"))
+ 		return 0;
+ 
+ 	return -ENODEV;
+@@ -209,7 +217,7 @@ static int usb_onboard_hub_remove(struct udevice *dev)
+ 	if (hub->reset_gpio)
+ 		dm_gpio_free(hub->reset_gpio->dev, hub->reset_gpio);
+ 
+-	ret = regulator_set_enable_if_allowed(hub->vdd, false);
++	ret = hub->vdd ? regulator_set_enable_if_allowed(hub->vdd, false) : 0;
+ 	if (ret)
+ 		dev_err(dev, "can't disable vdd-supply: %d\n", ret);
+ 
+@@ -227,6 +235,12 @@ static const struct onboard_hub_data usb5744_data = {
+ 	.reset_us = 5,
+ };
+ 
++/* Realtek RTS5411 hubs only need their shared 3.3 V rail enabled here. */
++static const struct onboard_hub_data realtek_rts5411_data = {
++	.power_on_delay_us = 1000,
++	.reset_us = 5,
++};
++
+ static const struct udevice_id usb_onboard_hub_ids[] = {
+ 	/* Use generic usbVID,PID dt-bindings (usb-device.yaml) */
+ 	{	.compatible = "usb424,2514",	/* USB2514B USB 2.0 */
+@@ -237,6 +251,12 @@ static const struct udevice_id usb_onboard_hub_ids[] = {
+ 	}, {
+ 		.compatible = "usb424,5744",	/* USB5744 USB 3.0 */
+ 		.data = (ulong)&usb5744_data,
++	}, {
++		.compatible = "usbbda,5411",	/* Realtek RTS5411 USB 2.0 */
++		.data = (ulong)&realtek_rts5411_data,
++	}, {
++		.compatible = "usbbda,411",	/* Realtek RTS5411 USB 3.0 */
++		.data = (ulong)&realtek_rts5411_data,
+ 	}
+ };
+ 
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
 index d76fca5d..1c5abbd1 100644
 --- a/drivers/clk/qcom/Kconfig
@@ -241,4 +462,442 @@ index 00000000..4599c919
 +	.of_match = gcc_sc7180_of_match,
 +	.bind = qcom_cc_bind,
 +	.flags = DM_FLAG_PRE_RELOC | DM_FLAG_DEFAULT_PD_CTRL_OFF,
++};
+diff --git a/drivers/phy/qcom/Kconfig b/drivers/phy/qcom/Kconfig
+index 5c77203d..8d0d3c51 100644
+--- a/drivers/phy/qcom/Kconfig
++++ b/drivers/phy/qcom/Kconfig
+@@ -18,6 +18,12 @@ config PHY_QCOM_QMP_UFS
+ 	help
+ 	  Enable this to support the UFS QMP PHY on various Qualcomm chipsets.
+ 
++config PHY_QCOM_QMP_SC7180
++	tristate "Qualcomm SC7180 QMP USB3 PHY driver"
++	depends on PHY && ARCH_SNAPDRAGON
++	help
++	  Enable the SC7180 USB3/DisplayPort combo PHY used by Trogdor boards.
++
+ config PHY_QCOM_QUSB2
+ 	tristate "Qualcomm USB QUSB2 PHY driver"
+ 	depends on PHY && ARCH_SNAPDRAGON
+diff --git a/drivers/phy/qcom/Makefile b/drivers/phy/qcom/Makefile
+index dc3ed492..a276fbf3 100644
+--- a/drivers/phy/qcom/Makefile
++++ b/drivers/phy/qcom/Makefile
+@@ -1,6 +1,7 @@
+ obj-$(CONFIG_PHY_QCOM_IPQ4019_USB) += phy-qcom-ipq4019-usb.o
+ obj-$(CONFIG_MSM8916_USB_PHY) += msm8916-usbh-phy.o
+ obj-$(CONFIG_PHY_QCOM_QMP_UFS) += phy-qcom-qmp-ufs.o
++obj-$(CONFIG_PHY_QCOM_QMP_SC7180) += phy-qcom-qmp-sc7180.o
+ obj-$(CONFIG_PHY_QCOM_QUSB2) += phy-qcom-qusb2.o
+ obj-$(CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2) += phy-qcom-snps-femto-v2.o
+ obj-$(CONFIG_PHY_QCOM_SNPS_EUSB2) += phy-qcom-snps-eusb2.o
+diff --git a/drivers/serial/serial_msm_geni.c b/drivers/serial/serial_msm_geni.c
+index cb6c09fd..f0e9f722 100644
+--- a/drivers/serial/serial_msm_geni.c
++++ b/drivers/serial/serial_msm_geni.c
+@@ -620,12 +620,12 @@ U_BOOT_DRIVER(geni_se_qup) = {
+ 
+ #ifdef CONFIG_DEBUG_UART_MSM_GENI
+ 
+-static struct msm_serial_data init_serial_data = {
++struct msm_serial_data init_serial_data = {
+ 	.base = CONFIG_VAL(DEBUG_UART_BASE)
+ };
+ 
+ /* Serial dumb device, to reuse driver code */
+-static struct udevice init_dev = {
++struct udevice init_dev = {
+ 	.priv_ = &init_serial_data,
+ };
+ 
+diff --git a/dts/upstream/src/arm64/qcom/sc7180-trogdor-wormdingler.dtsi b/dts/upstream/src/arm64/qcom/sc7180-trogdor-wormdingler.dtsi
+index af89d804..3b94abde 100644
+--- a/dts/upstream/src/arm64/qcom/sc7180-trogdor-wormdingler.dtsi
++++ b/dts/upstream/src/arm64/qcom/sc7180-trogdor-wormdingler.dtsi
+@@ -92,6 +92,16 @@
+ 	};
+ };
+ 
++/* U-Boot has no SC7180 RPMh clock provider. The eMMC controller only
++ * needs the GCC interface and core clocks during first-stage probing. */
++&sdhc_1 {
++	/delete-property/ clocks;
++	/delete-property/ clock-names;
++	clocks = <&gcc GCC_SDCC1_AHB_CLK>,
++		 <&gcc GCC_SDCC1_APPS_CLK>;
++	clock-names = "iface", "core";
++};
++
+ &backlight {
+ 	pwms = <&cros_ec_pwm 0>;
+ };
+diff --git a/drivers/phy/qcom/phy-qcom-qmp-dp-com-v3.h b/drivers/phy/qcom/phy-qcom-qmp-dp-com-v3.h
+new file mode 100644
+index 00000000..08dbd4fa
+--- /dev/null
++++ b/drivers/phy/qcom/phy-qcom-qmp-dp-com-v3.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++#ifndef QCOM_PHY_QMP_DP_COM_V3_H_
++#define QCOM_PHY_QMP_DP_COM_V3_H_
++#define QPHY_V3_DP_COM_PHY_MODE_CTRL 0x00
++#define QPHY_V3_DP_COM_SW_RESET 0x04
++#define QPHY_V3_DP_COM_POWER_DOWN_CTRL 0x08
++#define QPHY_V3_DP_COM_SWI_CTRL 0x0c
++#define QPHY_V3_DP_COM_TYPEC_CTRL 0x10
++#define QPHY_V3_DP_COM_TYPEC_PWRDN_CTRL 0x14
++#define QPHY_V3_DP_COM_RESET_OVRD_CTRL 0x1c
++#endif
+diff --git a/drivers/phy/qcom/phy-qcom-qmp-sc7180.c b/drivers/phy/qcom/phy-qcom-qmp-sc7180.c
+new file mode 100644
+index 00000000..01c7528a
+--- /dev/null
++++ b/drivers/phy/qcom/phy-qcom-qmp-sc7180.c
+@@ -0,0 +1,346 @@
++// SPDX-License-Identifier: GPL-2.0+
++/* Minimal SC7180 QMP USB3/DP PHY driver for U-Boot. */
++#include <clk.h>
++#include <dm.h>
++#include <dm/device_compat.h>
++#include <generic-phy.h>
++#include <power/regulator.h>
++#include <reset.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/iopoll.h>
++#include "phy-qcom-qmp-pcs-v3.h"
++#include "phy-qcom-qmp-qserdes-com-v3.h"
++#include "phy-qcom-qmp-qserdes-txrx-v3.h"
++#include "phy-qcom-qmp-dp-com-v3.h"
++
++#define SW_RESET BIT(0)
++#define SW_PWRDN BIT(0)
++#define SERDES_START BIT(0)
++#define PCS_START BIT(1)
++#define PHYSTATUS BIT(6)
++#define SW_DPPHY_RESET BIT(0)
++#define SW_DPPHY_RESET_MUX BIT(1)
++#define SW_USB3PHY_RESET BIT(2)
++#define SW_USB3PHY_RESET_MUX BIT(3)
++#define USB3_MODE BIT(0)
++#define DP_MODE BIT(1)
++
++struct qmp_sc7180_init_tbl { unsigned int offset; unsigned int val; };
++#define QMP_PHY_INIT_CFG(o, v) { .offset = (o), .val = (v) }
++
++static const struct qmp_sc7180_init_tbl qmp_v3_usb3_serdes_tbl[] = {
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_PLL_IVCO, 0x07),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SYSCLK_EN_SEL, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_BIAS_EN_CLKBUFLR_EN, 0x08),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_CLK_SELECT, 0x30),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SYS_CLK_CTRL, 0x02),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_RESETSM_CNTRL2, 0x08),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_CMN_CONFIG, 0x16),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SVS_MODE_CLK_SEL, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_HSCLK_SEL, 0x80),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_DEC_START_MODE0, 0x82),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_DIV_FRAC_START1_MODE0, 0xab),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_DIV_FRAC_START2_MODE0, 0xea),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_DIV_FRAC_START3_MODE0, 0x02),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_CP_CTRL_MODE0, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_PLL_RCTRL_MODE0, 0x16),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_PLL_CCTRL_MODE0, 0x36),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_INTEGLOOP_GAIN1_MODE0, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_INTEGLOOP_GAIN0_MODE0, 0x3f),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_VCO_TUNE2_MODE0, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_VCO_TUNE1_MODE0, 0xc9),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_CORECLK_DIV_MODE0, 0x0a),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_LOCK_CMP3_MODE0, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_LOCK_CMP2_MODE0, 0x34),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_LOCK_CMP1_MODE0, 0x15),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_LOCK_CMP_EN, 0x04),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_CORE_CLK_EN, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_LOCK_CMP_CFG, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_VCO_TUNE_MAP, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SYSCLK_BUF_ENABLE, 0x0a),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_EN_CENTER, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_PER1, 0x31),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_PER2, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_ADJ_PER1, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_ADJ_PER2, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_STEP_SIZE1, 0x85),
++	QMP_PHY_INIT_CFG(QSERDES_V3_COM_SSC_STEP_SIZE2, 0x07),
++};
++
++static const struct qmp_sc7180_init_tbl qmp_v3_usb3_tx_tbl[] = {
++	QMP_PHY_INIT_CFG(QSERDES_V3_TX_HIGHZ_DRVR_EN, 0x10),
++	QMP_PHY_INIT_CFG(QSERDES_V3_TX_RCV_DETECT_LVL_2, 0x12),
++	QMP_PHY_INIT_CFG(QSERDES_V3_TX_LANE_MODE_1, 0x16),
++	QMP_PHY_INIT_CFG(QSERDES_V3_TX_RES_CODE_LANE_OFFSET_RX, 0x09),
++	QMP_PHY_INIT_CFG(QSERDES_V3_TX_RES_CODE_LANE_OFFSET_TX, 0x06),
++};
++
++static const struct qmp_sc7180_init_tbl qmp_v3_usb3_rx_tbl[] = {
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_UCDR_FASTLOCK_FO_GAIN, 0x0b),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_RX_EQU_ADAPTOR_CNTRL2, 0x0f),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_RX_EQU_ADAPTOR_CNTRL3, 0x4e),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_RX_EQU_ADAPTOR_CNTRL4, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_RX_EQ_OFFSET_ADAPTOR_CNTRL1, 0x77),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_RX_OFFSET_ADAPTOR_CNTRL2, 0x80),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_SIGDET_CNTRL, 0x03),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_SIGDET_DEGLITCH_CNTRL, 0x16),
++	QMP_PHY_INIT_CFG(QSERDES_V3_RX_UCDR_SO_SATURATION_AND_ENABLE, 0x75),
++};
++
++static const struct qmp_sc7180_init_tbl qmp_v3_usb3_pcs_tbl[] = {
++	/* FLL settings */
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_FLL_CNTRL2, 0x83),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_FLL_CNT_VAL_L, 0x09),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_FLL_CNT_VAL_H_TOL, 0xa2),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_FLL_MAN_CODE, 0x40),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_FLL_CNTRL1, 0x02),
++
++	/* Lock Det settings */
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_LOCK_DETECT_CONFIG1, 0xd1),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_LOCK_DETECT_CONFIG2, 0x1f),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_LOCK_DETECT_CONFIG3, 0x47),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_POWER_STATE_CONFIG2, 0x1b),
++
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RX_SIGDET_LVL, 0xba),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_V0, 0x9f),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_V1, 0x9f),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_V2, 0xb7),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_V3, 0x4e),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_V4, 0x65),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXMGN_LS, 0x6b),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_V0, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_V0, 0x0d),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_V1, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_V1, 0x0d),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_V2, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_V2, 0x0d),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_V3, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_V3, 0x1d),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_V4, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_V4, 0x0d),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M6DB_LS, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TXDEEMPH_M3P5DB_LS, 0x0d),
++
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RATE_SLEW_CNTRL, 0x02),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_PWRUP_RESET_DLY_TIME_AUXCLK, 0x04),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_TSYNC_RSYNC_TIME, 0x44),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_PWRUP_RESET_DLY_TIME_AUXCLK, 0x04),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RCVR_DTCT_DLY_P1U2_L, 0xe7),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RCVR_DTCT_DLY_P1U2_H, 0x03),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RCVR_DTCT_DLY_U3_L, 0x40),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RCVR_DTCT_DLY_U3_H, 0x00),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RXEQTRAINING_WAIT_TIME, 0x75),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_LFPS_TX_ECSTART_EQTLOCK, 0x86),
++	QMP_PHY_INIT_CFG(QPHY_V3_PCS_RXEQTRAINING_RUN_TIME, 0x13),
++};
++
++struct qmp_sc7180_priv {
++    void __iomem *base;
++    void __iomem *com;
++    void __iomem *serdes;
++    void __iomem *tx;
++    void __iomem *rx;
++    void __iomem *pcs;
++    struct clk clks[5];
++    int clk_count;
++    struct reset_ctl reset;
++    bool have_reset;
++    struct udevice *vdda_phy;
++    struct udevice *vdda_pll;
++    bool supplies_enabled;
++    bool powered;
++};
++
++static void qmp_setbits(void __iomem *base, u32 off, u32 val)
++{
++    u32 reg = readl(base + off);
++    writel(reg | val, base + off);
++    readl(base + off);
++}
++
++static void qmp_clrbits(void __iomem *base, u32 off, u32 val)
++{
++    u32 reg = readl(base + off);
++    writel(reg & ~val, base + off);
++    readl(base + off);
++}
++
++static void qmp_configure(void __iomem *base,
++                          const struct qmp_sc7180_init_tbl *tbl,
++                          int count)
++{
++    int i;
++    for (i = 0; i < count; i++)
++        writel(tbl[i].val, base + tbl[i].offset);
++}
++
++static int qmp_sc7180_power_on(struct phy *phy)
++{
++    struct qmp_sc7180_priv *qmp = dev_get_priv(phy->dev);
++    unsigned int val;
++    int ret;
++
++    if (qmp->powered)
++        return 0;
++
++    if (qmp->vdda_phy) {
++        ret = regulator_set_enable_if_allowed(qmp->vdda_phy, true);
++        if (ret && ret != -ENOSYS)
++            return ret;
++    }
++    if (qmp->vdda_pll) {
++        ret = regulator_set_enable_if_allowed(qmp->vdda_pll, true);
++        if (ret && ret != -ENOSYS) {
++            if (qmp->vdda_phy)
++                regulator_set_enable_if_allowed(qmp->vdda_phy, false);
++            return ret;
++        }
++    }
++    qmp->supplies_enabled = true;
++
++    if (qmp->have_reset) {
++        ret = reset_assert(&qmp->reset);
++        if (ret && ret != -ENOSYS)
++            goto err_disable_supplies;
++        udelay(10);
++        ret = reset_deassert(&qmp->reset);
++        if (ret && ret != -ENOSYS)
++            goto err_disable_supplies;
++        udelay(50);
++    }
++
++    /* Put the USB3/DP common block into software-controlled USB mode. */
++    qmp_setbits(qmp->com, QPHY_V3_DP_COM_POWER_DOWN_CTRL, SW_PWRDN);
++    qmp_setbits(qmp->com, QPHY_V3_DP_COM_RESET_OVRD_CTRL,
++                SW_DPPHY_RESET_MUX | SW_DPPHY_RESET |
++                SW_USB3PHY_RESET_MUX | SW_USB3PHY_RESET);
++    qmp_setbits(qmp->com, QPHY_V3_DP_COM_TYPEC_CTRL, 0x02);
++    qmp_setbits(qmp->com, QPHY_V3_DP_COM_PHY_MODE_CTRL, USB3_MODE | DP_MODE);
++    qmp_clrbits(qmp->com, QPHY_V3_DP_COM_RESET_OVRD_CTRL,
++                SW_DPPHY_RESET_MUX | SW_DPPHY_RESET |
++                SW_USB3PHY_RESET_MUX | SW_USB3PHY_RESET);
++    qmp_clrbits(qmp->com, QPHY_V3_DP_COM_SWI_CTRL, 0x03);
++    qmp_clrbits(qmp->com, QPHY_V3_DP_COM_SW_RESET, SW_RESET);
++
++    qmp_setbits(qmp->pcs, QPHY_V3_PCS_POWER_DOWN_CONTROL, SW_PWRDN);
++    qmp_configure(qmp->serdes, qmp_v3_usb3_serdes_tbl,
++                  ARRAY_SIZE(qmp_v3_usb3_serdes_tbl));
++    qmp_configure(qmp->tx, qmp_v3_usb3_tx_tbl,
++                  ARRAY_SIZE(qmp_v3_usb3_tx_tbl));
++    qmp_configure(qmp->rx, qmp_v3_usb3_rx_tbl,
++                  ARRAY_SIZE(qmp_v3_usb3_rx_tbl));
++    qmp_configure(qmp->pcs, qmp_v3_usb3_pcs_tbl,
++                  ARRAY_SIZE(qmp_v3_usb3_pcs_tbl));
++    udelay(20);
++
++    qmp_clrbits(qmp->pcs, QPHY_V3_PCS_SW_RESET, SW_RESET);
++    qmp_setbits(qmp->pcs, QPHY_V3_PCS_START_CONTROL,
++                SERDES_START | PCS_START);
++    ret = readl_poll_timeout(qmp->pcs + QPHY_V3_PCS_PCS_STATUS,
++                             val, !(val & PHYSTATUS), 100000);
++    if (ret) {
++        dev_err(phy->dev, "SC7180 QMP USB3 PHY timed out, status=%#x\n", val);
++        goto err_disable_supplies;
++    }
++
++    qmp->powered = true;
++    return 0;
++
++err_disable_supplies:
++    if (qmp->supplies_enabled) {
++        if (qmp->vdda_pll)
++            regulator_set_enable_if_allowed(qmp->vdda_pll, false);
++        if (qmp->vdda_phy)
++            regulator_set_enable_if_allowed(qmp->vdda_phy, false);
++        qmp->supplies_enabled = false;
++    }
++    return ret;
++}
++
++static int qmp_sc7180_power_off(struct phy *phy)
++{
++    struct qmp_sc7180_priv *qmp = dev_get_priv(phy->dev);
++    if (!qmp->powered)
++        return 0;
++    qmp_setbits(qmp->pcs, QPHY_V3_PCS_SW_RESET, SW_RESET);
++    qmp_clrbits(qmp->pcs, QPHY_V3_PCS_START_CONTROL,
++                SERDES_START | PCS_START);
++    qmp_clrbits(qmp->pcs, QPHY_V3_PCS_POWER_DOWN_CONTROL, SW_PWRDN);
++    if (qmp->supplies_enabled) {
++        if (qmp->vdda_pll)
++            regulator_set_enable_if_allowed(qmp->vdda_pll, false);
++        if (qmp->vdda_phy)
++            regulator_set_enable_if_allowed(qmp->vdda_phy, false);
++        qmp->supplies_enabled = false;
++    }
++    qmp->powered = false;
++    return 0;
++}
++
++static int qmp_sc7180_probe(struct udevice *dev)
++{
++    struct qmp_sc7180_priv *qmp = dev_get_priv(dev);
++    int i, ret;
++
++    qmp->base = (void __iomem *)dev_read_addr(dev);
++    if (IS_ERR(qmp->base))
++        return PTR_ERR(qmp->base);
++    qmp->com = qmp->base;
++    qmp->serdes = qmp->base + 0x1000;
++    qmp->tx = qmp->base + 0x1200;
++    qmp->rx = qmp->base + 0x1400;
++    qmp->pcs = qmp->base + 0x1c00;
++
++    qmp->clk_count = 0;
++    for (i = 0; i < ARRAY_SIZE(qmp->clks); i++) {
++        ret = clk_get_by_index(dev, i, &qmp->clks[i]);
++        if (ret)
++            return ret;
++        ret = clk_enable(&qmp->clks[i]);
++        if (ret && ret != -ENOSYS)
++            return ret;
++        qmp->clk_count++;
++    }
++
++    ret = reset_get_by_index(dev, 0, &qmp->reset);
++    if (!ret)
++        qmp->have_reset = true;
++    else if (ret != -ENOENT && ret != -ENOSYS)
++        dev_warn(dev, "SC7180 QMP reset unavailable: %d\n", ret);
++
++    ret = device_get_supply_regulator(dev, "vdda-phy-supply", &qmp->vdda_phy);
++    if (ret && ret != -ENOENT)
++        dev_warn(dev, "SC7180 QMP vdda-phy unavailable: %d\n", ret);
++    if (ret)
++        qmp->vdda_phy = NULL;
++
++    ret = device_get_supply_regulator(dev, "vdda-pll-supply", &qmp->vdda_pll);
++    if (ret && ret != -ENOENT)
++        dev_warn(dev, "SC7180 QMP vdda-pll unavailable: %d\n", ret);
++    if (ret)
++        qmp->vdda_pll = NULL;
++
++    dev_info(dev, "SC7180 QMP USB3 PHY ready at %p\n", qmp->base);
++    return 0;
++}
++
++static struct phy_ops qmp_sc7180_ops = {
++    .power_on = qmp_sc7180_power_on,
++    .power_off = qmp_sc7180_power_off,
++};
++
++static const struct udevice_id qmp_sc7180_ids[] = {
++    { .compatible = "qcom,sc7180-qmp-usb3-dp-phy" },
++    { }
++};
++
++U_BOOT_DRIVER(qcom_qmp_sc7180) = {
++    .name = "qcom-qmp-sc7180-usb3",
++    .id = UCLASS_PHY,
++    .of_match = qmp_sc7180_ids,
++    .ops = &qmp_sc7180_ops,
++    .probe = qmp_sc7180_probe,
++    .priv_auto = sizeof(struct qmp_sc7180_priv),
 +};

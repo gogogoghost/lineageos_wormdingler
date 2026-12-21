@@ -4,9 +4,11 @@
 
 import argparse
 import gzip
+import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -35,6 +37,7 @@ BOOT_KERNEL_CONFIG = (
 )
 REQUIRED_VENDOR_MODULES = {"ath10k_snoc.ko", "hci_uart.ko", "venus-core.ko", "venus-dec.ko"}
 READ_ONLY_PARTITIONS = ("system", "system_ext", "product", "vendor")
+VENUS_FIRMWARE_SHA256 = "42b2409ceec61cbf73e61d37541ae307e986e8bb44f5043919dbecb3e59cceff"
 
 
 def run(*args):
@@ -99,6 +102,32 @@ def check_fstab(ramdisk, vendor):
     print("Verified matching first-stage and vendor EROFS mounts", flush=True)
 
 
+def check_thermal_policy(work):
+    vendor_selinux = work / "vendor/etc/selinux"
+    for partition, prefix in (("system/system", "plat"), ("system_ext", "system_ext"),
+                              ("product", "product")):
+        filename = f"{prefix}_sepolicy_and_mapping.sha256"
+        actual = (work / partition / "etc/selinux" / filename).read_text().strip()
+        precompiled = (vendor_selinux / f"precompiled_sepolicy.{filename}").read_text().strip()
+        if not actual or actual != precompiled:
+            raise ValueError(f"Precompiled SELinux policy has a mismatched {filename}")
+
+    compiled = vendor_selinux / "precompiled_sepolicy"
+    cil = work / "precompiled_sepolicy.cil"
+    run("checkpolicy", "-M", "-b", "-C", "-o", cil, compiled)
+    policy = cil.read_text()
+    thermal_context = '(genfscon sysfs "/devices/virtual/thermal" (u object_r sysfs_thermal '
+    if thermal_context not in policy:
+        raise ValueError("Precompiled SELinux policy lacks the thermal sysfs context")
+    for object_class in ("dir", "file"):
+        rule = rf"\(allow hal_thermal_default sysfs_thermal \({object_class} \(([^)]*)\)\)\)"
+        if not any({"open", "read", "getattr"} <= set(perms.split()) for perms in re.findall(rule, policy)):
+            raise ValueError(f"Precompiled SELinux policy lacks Thermal HAL {object_class} read permissions")
+    if subprocess.check_output(["sepolicy-analyze", compiled, "permissive"]).strip():
+        raise ValueError("The built vendor partition contains permissive SELinux domains")
+    print("Verified the precompiled SELinux policy that init will load", flush=True)
+
+
 def pack(product, destination):
     device_dir = Path(__file__).resolve().parent
     try:
@@ -114,7 +143,13 @@ def pack(product, destination):
     with tempfile.TemporaryDirectory(prefix="wormdingler-disk-", dir=destination.parent) as tmp:
         work = Path(tmp)
         unpacked = work / "boot"
-        run("unpack_bootimg", "--boot_img", product / "boot.img", "--out", unpacked)
+        boot_args = shlex.split(subprocess.check_output(
+            ["unpack_bootimg", "--boot_img", product / "boot.img", "--out", unpacked,
+             "--format=mkbootimg"], text=True))
+        expected_cmdline = (device_dir / "kernel-cmdline.txt").read_text().split()
+        if ("--cmdline" not in boot_args or
+                boot_args[boot_args.index("--cmdline") + 1].split() != expected_cmdline):
+            raise ValueError("Android boot.img command line differs from the board kernel-cmdline.txt")
         extract_config = (device_dir.parents[2] / "kernel/google/wormdingler/scripts/extract-ikconfig")
         kernel_config = set(subprocess.check_output([extract_config, unpacked / "kernel"],
                                                     text=True).splitlines())
@@ -142,6 +177,7 @@ def pack(product, destination):
         product_files = work / "product"
         system_ext = work / "system_ext"
         check_fstab(unpacked / "ramdisk", vendor)
+        check_thermal_policy(work)
         system_props = (work / "system/system/build.prop").read_text().splitlines()
         if "sys.use_memfd=true" not in system_props:
             raise ValueError("The boot kernel requires memfd for apps using the ashmem API")
@@ -205,8 +241,12 @@ def pack(product, destination):
 
         if not (product_files / "app/Aperture/Aperture.apk").is_file():
             raise ValueError("The product partition lacks the Aperture camera app")
-        if not (vendor / "firmware/qcom/venus-5.4/venus.mbn").is_file():
-            raise ValueError("The vendor partition lacks the SC7180 Venus firmware")
+        if not all((vendor / path).is_file() for path in
+                   ("lib64/egl/libEGL_mesa.so", "lib64/hw/vulkan.freedreno.so")):
+            raise ValueError("The vendor partition lacks the Mesa EGL or Freedreno Vulkan driver")
+        venus_firmware = vendor / "firmware/qcom/venus-5.4/venus.mbn"
+        if hashlib.sha256(venus_firmware.read_bytes()).hexdigest() != VENUS_FIRMWARE_SHA256:
+            raise ValueError("The vendor partition lacks the validated SC7180 Venus firmware (00058-PROD-4)")
         codec_manifest = ET.parse(vendor / "etc/vintf/manifest/android.hardware.media.c2-service-v4l2.xml")
         if not any(hal.get("format") == "aidl" and
                    hal.findtext("name") == "android.hardware.media.c2" and
@@ -218,9 +258,34 @@ def pack(product, destination):
         if not {"c2.v4l2.avc.decoder", "c2.v4l2.hevc.decoder", "c2.v4l2.vp8.decoder",
                 "c2.v4l2.vp9.decoder"} <= codec_names:
             raise ValueError("The vendor partition lacks the configured V4L2 decoders")
+        codec_policy = vendor / "etc/seccomp_policy/android.hardware.media.c2-default-seccomp_policy"
+        if "ppoll: 1" not in codec_policy.read_text().splitlines():
+            raise ValueError("The arm64 Codec2 seccomp policy lacks ppoll(2)")
+        thermal_binary = vendor / "bin/hw/android.hardware.thermal-service.wormdingler"
+        thermal_rc = vendor / "etc/init/thermal.rc"
+        thermal_manifest = vendor / "etc/vintf/manifest/thermal.xml"
+        usb_host_permission = vendor / "etc/permissions/android.hardware.usb.host.xml"
+        thermal_library = vendor / "lib64/android.hardware.thermal-V3-ndk.so"
+        if not all(path.is_file() and path.stat().st_size for path in
+                   (thermal_binary, thermal_rc, thermal_manifest, usb_host_permission,
+                    thermal_library)):
+            raise ValueError("The vendor partition lacks required Thermal HAL or USB host artifacts")
+        system_bin = work / "system/system/bin"
+        installer = system_bin / "wormdingler-install-emmc"
+        if not installer.is_file():
+            raise ValueError("The system partition lacks the eMMC installer")
+        installer_text = installer.read_text()
+        if not {"--plan-upgrade", "--upgrade"} <= set(installer_text.split()):
+            raise ValueError("The eMMC installer lacks the upgrade path")
+        writer = (system_bin / "wormdingler-install-emmc-write").read_bytes()
+        if not writer.startswith(b"\x7fELF") or any(marker not in writer for marker in (
+            b"--upgrade\0", b"android_boot lacks a standard Android boot header\0",
+        )):
+            raise ValueError("The system eMMC writer lacks the two-stage upgrade interface")
 
         required_labels = {
             "/bin/hw/android.hardware.media.c2-service-v4l2": "mediacodec_exec",
+            "/bin/hw/android.hardware.thermal-service.wormdingler": "hal_thermal_default_exec",
             "/bin/wormdingler-camera-labels": "wormdingler_camera_labels_exec",
             "/bin/hw/android.hardware.graphics.allocator-service.minigbm":
                 "hal_graphics_allocator_default_exec",
@@ -241,8 +306,19 @@ def pack(product, destination):
         effects = (vendor / "etc/audio_effects_config.xml").read_text()
         if "<audio_effects_conf" not in effects:
             raise ValueError("The built vendor partition lacks the AIDL audio effects configuration")
+        audio_prop = "ro.hardware.audio.tinyalsa.continuous_output"
+        if vendor_props.get(audio_prop) != "true":
+            raise ValueError("The built vendor partition lacks the continuous speaker output setting")
+        audio_apex = work / "audio-apex"
+        run("deapexer", "--debugfs_path", shutil.which("debugfs_static"),
+            "--fsckerofs_path", shutil.which("fsck.erofs"), "extract",
+            vendor / "apex/com.android.hardware.audio.apex", audio_apex)
+        audio_service = audio_apex / "bin/hw/android.hardware.audio.service-aidl.example"
+        if audio_prop.encode() + bytes(1) not in audio_service.read_bytes():
+            raise ValueError("The audio APEX lacks the continuous speaker output implementation")
         print("Verified graphics SELinux labels and audio effects configuration in vendor.img",
               flush=True)
+        print("Verified the V4L2 Codec2 seccomp policy and thermal HAL artifacts", flush=True)
 
         u_boot_config = work / "u-boot-cmdline.txt"
         u_boot_config.write_text("console=ttyMSM0,115200n8\n")

@@ -2,8 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
+sync_board=false
+if [[ ${1:-} == --sync-board-files ]]; then
+    sync_board=true
+    shift
+fi
 if [[ $# != 1 ]]; then
-    printf 'Usage: %s ANDROID_ROOT\n' "$0" >&2
+    printf 'Usage: %s [--sync-board-files] ANDROID_ROOT\n' "$0" >&2
     exit 2
 fi
 port=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -27,12 +32,20 @@ fi
 pending=()
 while IFS=$'\t' read -r project revision patch; do
     checkout="$android/$project"
-    if [[ $(git -C "$checkout" rev-parse HEAD) != "$revision" ]]; then
-        printf '%s requires base commit %s.\n' "$project" "$revision" >&2
+    head=$(git -C "$checkout" rev-parse HEAD)
+    if ! git -C "$checkout" merge-base --is-ancestor "$revision" "$head"; then
+        printf '%s requires base commit %s in its history.\n' "$project" "$revision" >&2
         exit 1
     fi
     if git -C "$checkout" apply --reverse --check "$port/$patch" 2>/dev/null; then
+        if [[ "$head" != "$revision" ]]; then
+            printf '%s already contains %s on %s (base %s).\n' "$project" "$patch" "$head" "$revision"
+        fi
         continue
+    fi
+    if [[ "$head" != "$revision" ]]; then
+        printf '%s is ahead of %s and does not contain %s.\n' "$project" "$revision" "$patch" >&2
+        exit 1
     fi
     git -C "$checkout" apply --whitespace=nowarn --check "$port/$patch"
     pending+=("$project" "$patch")
@@ -43,12 +56,18 @@ for tree in device/google/wormdingler vendor/google/wormdingler; do
         source="$port/$file"
         dest="$android/$file"
         if [[ -e "$dest" || -L "$dest" ]]; then
-            cmp -- "$source" "$dest"
+            if ! cmp -s -- "$source" "$dest"; then
+                if ! "$sync_board"; then
+                    printf 'Board file differs: %s. Use --sync-board-files to copy the port version.\n' "$file" >&2
+                    exit 1
+                fi
+                cp -p --remove-destination -- "$source" "$dest"
+            fi
         else
             mkdir -p -- "$(dirname -- "$dest")"
             cp -p -- "$source" "$dest"
         fi
-    done < <(cd -- "$port" && find "$tree" -type f -print0)
+    done < <(git -C "$port" ls-files -z --cached --others --exclude-standard -- "$tree")
 done
 
 python3 "$port/scripts/fetch-vendor.py" "$android" \

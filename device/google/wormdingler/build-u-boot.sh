@@ -6,19 +6,44 @@ device_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
 project_root=$(cd -- "$device_dir/../../.." && pwd -P)
 if [[ -n "${WORMDINGLER_UBOOT_SOURCE:-}" ]]; then
     source_dir=$WORMDINGLER_UBOOT_SOURCE
-elif [[ -d "$project_root/lineage/u-boot/.git" ]]; then
+elif [[ -e "$project_root/lineage/u-boot/.git" ]]; then
     source_dir=$project_root/lineage/u-boot
 else
     source_dir=$project_root/u-boot
 fi
 build_dir=${WORMDINGLER_UBOOT_BUILD:-$source_dir/build/wormdingler}
 version=${WORMDINGLER_UBOOT_VERSION:-v2025.01}
+repository=$source_dir
+isolated_tree=
+tool_dir=
 clock_patch=$device_dir/u-boot-sc7180-clock.patch
 android_load_patch=$device_dir/u-boot-android-load.patch
 android_size_patch=$device_dir/u-boot-android-size.patch
+time_env_patch=$device_dir/u-boot-time-env.patch
+fdt_handoff_patch=$device_dir/u-boot-fdt-handoff.patch
+usb_fast_scan_patch=$device_dir/u-boot-usb-fast-scan.patch
 
-if [[ ! -d "$source_dir/.git" ]]; then
+if [[ ! -e "$source_dir/.git" ]]; then
     git clone --depth=1 --branch "$version" https://source.denx.de/u-boot/u-boot.git "$source_dir"
+fi
+
+cleanup() {
+    if [[ -n "$isolated_tree" ]]; then
+        if [[ -e "$isolated_tree/source/.git" ]]; then
+            git -C "$repository" worktree remove --force "$isolated_tree/source"
+        fi
+        rmdir -- "$isolated_tree"
+    fi
+    if [[ -n "$tool_dir" ]]; then
+        rm -rf -- "$tool_dir"
+    fi
+}
+trap cleanup EXIT
+if [[ -z ${WORMDINGLER_UBOOT_SOURCE:-} ]]; then
+    # Release builds start from the upstream tag even if the local cache is modified.
+    isolated_tree=$(mktemp -d "${TMPDIR:-/tmp}/wormdingler-uboot.XXXXXX")
+    source_dir=$isolated_tree/source
+    git -C "$repository" worktree add --quiet --detach "$source_dir" "$version"
 fi
 
 if ! grep -q 'config CLK_QCOM_SC7180' "$source_dir/drivers/clk/qcom/Kconfig"; then
@@ -30,8 +55,22 @@ fi
 if ! grep -q 'abootimg_get_size' "$source_dir/cmd/abootimg.c"; then
     git -C "$source_dir" apply --whitespace=nowarn "$android_size_patch"
 fi
+if ! git -C "$source_dir" apply --reverse --check "$time_env_patch"; then
+    git -C "$source_dir" apply --whitespace=nowarn "$time_env_patch"
+fi
+if ! git -C "$source_dir" apply --reverse --check "$fdt_handoff_patch"; then
+    git -C "$source_dir" apply --whitespace=nowarn "$fdt_handoff_patch"
+fi
+if ! git -C "$source_dir" apply --reverse --check "$usb_fast_scan_patch"; then
+    git -C "$source_dir" apply --whitespace=nowarn "$usb_fast_scan_patch"
+fi
 
 env_dir=$source_dir/board/google/wormdingler
+# CONFIG_USE_DEFAULT_ENV_FILE translates each noncomment line into a separate entry.
+awk '
+    /^[[:space:]]*(#|$)/ || /^[A-Za-z_][A-Za-z0-9_]*=/ { next }
+    { printf "%s:%d: expected one environment assignment per line\n", FILENAME, FNR > "/dev/stderr"; exit 1 }
+' "$device_dir/u-boot.env"
 mkdir -p -- "$env_dir"
 cp -- "$device_dir/u-boot.env" "$env_dir/wormdingler.env"
 
@@ -44,7 +83,6 @@ if [[ -z "$cross_prefix" ]]; then
 fi
 if [[ -z "$cross_prefix" ]]; then
     tool_dir=$(mktemp -d "${TMPDIR:-/tmp}/wormdingler-cross.XXXXXX")
-    trap 'rm -rf -- "$tool_dir"' EXIT
     for tool in gcc ld ar nm objcopy objdump readelf strip; do
         case "$tool" in
             gcc) source_tool=clang ;;
@@ -79,16 +117,26 @@ scripts_config="$source_dir/scripts/config"
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_ADDR 0xB0000000
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_SIZE 0x07000000
 "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART
-"$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_ANNOUNCE
+# Keep startup timing available at the normal release log level.
+"$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE
+"$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE_REPORT
+"$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE_FDT
+if [[ ${WORMDINGLER_UBOOT_DEBUG:-0} == 1 ]]; then
+    "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_ANNOUNCE
+    "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 7
+else
+    "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_ANNOUNCE
+    "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 4
+fi
 "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_BOARD_INIT
 "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_MSM_GENI
 "$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_BASE 0xA88000
 "$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_CLOCK 14745600
 "$scripts_config" --file "$build_dir/.config" --set-val BAUDRATE 115200
-"$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 4
 "$scripts_config" --file "$build_dir/.config" --enable LOG_ERROR_RETURN
 "$scripts_config" --file "$build_dir/.config" --enable LOGF_FUNC
 "$scripts_config" --file "$build_dir/.config" --enable LOGF_LINE
+"$scripts_config" --file "$build_dir/.config" --enable CMD_TIME
 for symbol in USE_DEFAULT_ENV_FILE ANDROID_BOOT_IMAGE CMD_ABOOTIMG CMD_BCB CMD_PART CMD_MMC CMD_SCSI CMD_USB CMD_FASTBOOT FASTBOOT USB_GADGET USB_GADGET_DOWNLOAD USB_FUNCTION_FASTBOOT USB_STORAGE USB_ONBOARD_HUB CMD_FS_GENERIC BOOTSTD_FULL CLK_QCOM_SC7180 PHY_QCOM_QMP_SC7180; do
     "$scripts_config" --file "$build_dir/.config" --enable "$symbol"
 done
