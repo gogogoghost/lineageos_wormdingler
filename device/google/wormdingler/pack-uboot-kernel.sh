@@ -139,7 +139,9 @@ FIT
 cd -- "$work_dir"
 "$mkimage_bin" -f kernel.its kernel.itb
 printf 'boot\n' > bootloader.bin
-futility vbutil_kernel --pack vmlinuz.kpart --keyblock "$keys/kernel.keyblock" --signprivate "$keys/kernel_data_key.vbprivk" --version 1 --arch aarch64 --config "$config" --bootloader bootloader.bin --vmlinuz kernel.itb
+# Depthcharge expands %U to the KERN-A partition GUID in /chosen/bootargs.
+printf '%s %s\n' "$(cat -- "$config")" 'wormdingler.kern_guid=%U' > bootargs.txt
+futility vbutil_kernel --pack vmlinuz.kpart --keyblock "$keys/kernel.keyblock" --signprivate "$keys/kernel_data_key.vbprivk" --version 1 --arch aarch64 --config bootargs.txt --bootloader bootloader.bin --vmlinuz kernel.itb
 futility vbutil_kernel --verify "$work_dir/vmlinuz.kpart" --signpubkey "$verify_key"
 mkdir -p -- "$(dirname -- "$output")"
 ln -T -- "$work_dir/vmlinuz.kpart" "$output"

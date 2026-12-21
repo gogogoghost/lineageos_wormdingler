@@ -73,6 +73,17 @@ awk '
 ' "$device_dir/u-boot.env"
 mkdir -p -- "$env_dir"
 cp -- "$device_dir/u-boot.env" "$env_dir/wormdingler.env"
+cp -- "$device_dir/u-boot-wormdingler-source.c" "$source_dir/cmd/wormdingler_source.c"
+if ! grep -Fxq 'obj-y += wormdingler_source.o' "$source_dir/cmd/Makefile"; then
+    printf '\n%s\n' 'obj-y += wormdingler_source.o' >> "$source_dir/cmd/Makefile"
+fi
+if [[ ${WORMDINGLER_UBOOT_DEBUG:-0} == 1 ]]; then
+    cp -- "$device_dir/u-boot-wormdingler-trace.c" "$source_dir/cmd/wormdingler_trace.c"
+    if ! grep -Fxq 'obj-$(CONFIG_CONSOLE_RECORD) += wormdingler_trace.o' "$source_dir/cmd/Makefile"; then
+        printf '\n%s\n' 'obj-$(CONFIG_CONSOLE_RECORD) += wormdingler_trace.o' >> "$source_dir/cmd/Makefile"
+    fi
+    sed -i 's/^boot_trace_handler=echo$/boot_trace_handler=wormdingler_trace/' "$env_dir/wormdingler.env"
+fi
 
 cross_prefix=${WORMDINGLER_CROSS_COMPILE:-}
 if [[ -z "$cross_prefix" ]]; then
@@ -123,12 +134,16 @@ scripts_config="$source_dir/scripts/config"
 "$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE_FDT
 if [[ ${WORMDINGLER_UBOOT_DEBUG:-0} == 1 ]]; then
     "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_ANNOUNCE
+    "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_BOARD_INIT
+    "$scripts_config" --file "$build_dir/.config" --enable CONSOLE_RECORD
+    "$scripts_config" --file "$build_dir/.config" --set-val CONSOLE_RECORD_OUT_SIZE 0xF000
     "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 7
 else
     "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_ANNOUNCE
+    "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_BOARD_INIT
+    "$scripts_config" --file "$build_dir/.config" --disable CONSOLE_RECORD
     "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 4
 fi
-"$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_BOARD_INIT
 "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_MSM_GENI
 "$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_BASE 0xA88000
 "$scripts_config" --file "$build_dir/.config" --set-val DEBUG_UART_CLOCK 14745600
@@ -150,6 +165,12 @@ for symbol in DISPLAY_CPUINFO BOOTMETH_ANDROID EFI_LOADER EFI_LOADER_HII EFI_DEV
 done
 make -C "$source_dir" O="$build_dir" olddefconfig
 make -C "$source_dir" O="$build_dir" u-boot-dtb.bin dtbs -j"${WORMDINGLER_UBOOT_JOBS:-$(nproc)}"
+
+if [[ $(fdtget -t s "$build_dir/dts/dt.dtb" /aliases mmc1) != /soc@0/mmc@7c4000 ]]; then
+    printf 'Wormdingler eMMC must match U-Boot device mmc1.\n' >&2
+    exit 1
+fi
+fdtget "$build_dir/dts/dt.dtb" /soc@0/mmc@7c4000 non-removable >/dev/null
 
 printf 'WORMDINGLER_UBOOT_BINARY=%q\n' "$build_dir/u-boot-dtb.bin"
 printf 'WORMDINGLER_UBOOT_DTB=%q\n' "$build_dir/dts/dt.dtb"

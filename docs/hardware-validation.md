@@ -84,3 +84,5 @@ r12 同次启动中，内置扬声器播放 96,000 帧，麦克风回录中的 9
 USB 验收通过后，使用 `wormdingler-install-emmc --upgrade` 从运行中的 USB 系统将 r12 写入内置 eMMC `/dev/block/mmcblk1`。安装器的直接读回校验通过，另从 eMMC 独立读取 KERN-A、android_boot 和 super，SHA-256 均与签名镜像相同。写入前后的主、备 GPT、misc、metadata 及 userdata 首尾各 4 MiB 摘要相同。
 
 随后手动关机并尝试从内置 eMMC 启动，设备黑屏。Cr50 记录 AP 上电，本次启动没有捕获到 AP UART 输出，ADB 未上线。内置启动尚未通过验收。
+
+替换为带启动盘 UUID 校验的诊断版 KERN-A 后，SuzyQable 捕获到 U-Boot 匹配内置 KERN-A、从 `mmc 1` 读取 `android_boot` 的头部和全部 102,240 个所需扇区，并交接给 Linux。Linux 随后访问 `/dev/block/mmcblk1p6`。外置 SSD 仍使用 r12 的 KERN-A，外置路径的新版实机验收待完成。

@@ -1,10 +1,10 @@
 # 两阶段启动链
 
-Duet 3 的 ChromeOS 开发者模式仍然从 vboot `KERN-A` 启动。`KERN-A` 现在只承载带 Wormdingler DTB 的 U-Boot 第一阶段，U-Boot 再按固定优先级读取名为 `android_boot` 的 Android boot image，并执行标准 Android 第二阶段。
+Duet 3 的 ChromeOS 开发者模式从 vboot `KERN-A` 启动。`KERN-A` 承载带 Wormdingler DTB 的 U-Boot 第一阶段。Depthcharge 将它选中的 `KERN-A` 分区 UUID 写到交接设备树的 `/chosen/bootargs` 中，U-Boot 据此定位启动盘，只读取该盘上的标准 Android 第二阶段 `android_boot`。
 
-USB 启动时，U-Boot 先扫描 USB SCSI 磁盘上的 `android_boot`，找不到时再检查 eMMC。同一分区布局可以用于 eMMC，布局顺序为 `KERN-A`、`android_boot`、`misc`、`metadata`、`super`、`userdata`。
+封装脚本在 vboot 配置中加入 `wormdingler.kern_guid=%U`，由 Depthcharge 展开 `%U`。U-Boot 先核对内置 eMMC `mmc1` 的 `KERN-A`，匹配时直接读取内置盘。需要查找 USB 时，U-Boot 在已枚举的盘中寻找匹配的 `KERN-A`，再切换到对应 USB 设备号。缺失、无效或未匹配的 UUID 会停止 Android 交接并进入 Fastboot。两块盘必须使用不同的 GPT 分区 UUID。写盘和安装脚本为新盘生成独立 UUID，保留数据升级会检查两盘 UUID 不同。布局顺序为 `KERN-A`、`android_boot`、`misc`、`metadata`、`super`、`userdata`。
 
-自动启动的第一次 USB 扫描保留各 Hub 的电源稳定时间，随后最多等待 300 毫秒判断端口连接。如果第一次扫描未能启动 Android，U-Boot 会用默认 1,000 毫秒的连接等待重扫 USB，再尝试 eMMC。手动 `usb start` 与 Fastboot 使用默认连接等待。串口分别记录第一次扫描和完整重扫的时间。
+自动启动的第一次 USB 扫描保留各 Hub 的电源稳定时间，随后最多等待 300 毫秒判断端口连接。如果快速扫描未能定位匹配的盘，U-Boot 用默认 1,000 毫秒的连接等待重扫 USB。手动 `usb start` 与 Fastboot 使用默认连接等待。串口分别记录第一次扫描和完整重扫的时间。
 
 这让 Magisk 只需要修补标准 Android boot image。更新 Magisk 时不需要重新签署或重建 `KERN-A`，也不会改动 U-Boot 第一阶段。设备内的提取和合并脚本默认操作 `/dev/block/by-name/android_boot`，输出文件仍需人工复核后写回该分区。
 
@@ -16,7 +16,14 @@ U-Boot 将 `android_boot` 读入 `0xA0000000`，并通过 `kernel_addr_r=0x88000
 
 U-Boot 先读取 `android_boot` 的前 4 KiB，再把 `abootimg get size` 返回的字节数向上取整为 512 字节扇区。`setexpr` 按十六进制解析操作数，因此计算使用 `+ 0x1ff` 和 `/ 0x200`。USB 和 eMMC 共用这段计算。算出的扇区数必须在分区范围内，无法解析镜像长度时回退到读取整个分区。
 
-发布构建默认使用 U-Boot 日志级别 4。给构建脚本或发布脚本设置 `WORMDINGLER_UBOOT_DEBUG=1` 可启用早期 UART 提示和日志级别 7。使用 SuzyQable 时，可在 Cr50 串口通过 `ccdstate` 检查 AP UART 是否开启。
+发布构建默认使用 U-Boot 日志级别 4。给构建脚本或发布脚本设置 `WORMDINGLER_UBOOT_DEBUG=1`，可启用 QUP UART 板级时钟和引脚初始化、早期 UART 提示、日志级别 7 和控制台记录。使用 SuzyQable 时，在 Cr50 串口通过 `ccdstate` 检查 AP UART，另在 AP 串口采集 115200 8N1 输出。
+
+诊断版确认 eMMC 是启动盘后，将最近一次检查点和内存中的控制台输出保存到 eMMC `misc` 最后 64 KiB。若 Android 未启动，可从外置盘恢复后通过 ADB 读取。检查点只会在 eMMC 初始化并识别分区后写入。每次新检查点替换上一次，头部的 `console_overflow` 标明记录缓冲区是否已满。发布模式不写入这块区域。
+
+```sh
+adb -s "$serial" exec-out '/debug_ramdisk/su -c "dd if=/dev/block/mmcblk1p3 bs=65536 skip=255 count=1 status=none"' > u-boot-emmc.bin
+tr -d '\000' < u-boot-emmc.bin
+```
 
 U-Boot 在串口为 USB 或 eMMC 初始化、GPT 定位、读取头部及计算大小、读取镜像分别输出 `time`。发布和调试构建都会在交给 Linux 前打印 Bootstage 的微秒报告，包含 U-Boot 自身初始化和 `bootm` 阶段。ChromeOS 固件选择启动盘和 Android 首次启动的耗时在这份报告之外。
 
