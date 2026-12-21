@@ -109,6 +109,9 @@ def validate(target_files, product_out=None):
             policy = read_required(archive, f"VENDOR/etc/selinux/{name}")
             if thermal_sysfs not in policy:
                 raise ValueError(f"{name} lacks the Wormdingler thermal sysfs rule")
+        vendor_cil = read_required(archive, "VENDOR/etc/selinux/vendor_sepolicy.cil")
+        if b'/cros-ec-sensorhub." (u object_r wormdingler_ec_sensors ' not in vendor_cil:
+            raise ValueError("vendor_sepolicy.cil lacks the probe-order-independent EC sensor hub label")
 
         audio_prop = "ro.hardware.audio.tinyalsa.continuous_output"
         vendor_props = read_required(archive, "VENDOR/build.prop").decode().splitlines()

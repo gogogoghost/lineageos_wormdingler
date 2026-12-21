@@ -65,4 +65,22 @@ r10 启动后仍挂载 USB 的 `/dev/block/sda4`，Linux 设备树里的蓝牙�
 
 SELinux 为 enforcing，蓝牙状态为 `ON`，GPU 报告 FD618，前后两颗相机均已枚举，音频声卡和硬件 Codec2 服务已注册。内核启动日志未见 panic、存储 I/O 错误或 Venus 固件崩溃。快速 USB 扫描失败后的完整重扫已用 U-Boot 沙箱覆盖。
 
-随后使用全量写盘脚本更新同一块 1 TB SSD。全量包使用已实测的 r11 KERN-A，Android boot 头的 `loglevel` 改为 4，内核、DTB、Magisk ramdisk 和系统分区沿用已验收产物。主机逐字节读回 KERN-A、android_boot、metadata 和 super，确认 misc 已清空、F2FS 的两份超级块均与 928.24 GiB 的 userdata 分区一致。全量写盘后的首次启动待验收。
+随后使用全量写盘脚本更新同一块 1 TB SSD。全量包使用已实测的 r11 KERN-A，Android boot 头的 `loglevel` 改为 4，内核、DTB、Magisk ramdisk 和系统分区沿用已验收产物。主机逐字节读回 KERN-A、android_boot、metadata 和 super，确认 misc 已清空、F2FS 的两份超级块均与 928.24 GiB 的 userdata 分区一致。
+
+全量 r11 随后从 USB 启动完成，内核串口级别为 4。扬声器播放 96,000 帧并通过麦克风回录确认，前后摄像头各交付 5 帧 640×480 图像，GPU 枚举为 FD618 / Turnip。Surface 硬解输出 H.264 24/24、HEVC 24/24、VP8 50/50、1080p VP9 120/120 帧，VP9 跳转后 60/60 帧。
+
+加速度计和陀螺仪在内核 IIO 下均可见，但 Android 的 `dumpsys sensorservice` 报告无传感器。运行中的预编译策略只标记了 `cros-ec-sensorhub.1.auto`，本次内核枚举为 `.2.auto`。应同时在 `vendor_sepolicy.cil` 和最终 `precompiled_sepolicy` 中核对通用的 `cros-ec-sensorhub.` 规则。eMMC 的保留数据升级预检通过，传感器修复在 USB 上通过实机验收后再写入。
+
+### r12 传感器修复
+
+r12 使用当前设备源码生成的两份策略产物重新签名。反编译结果确认二进制策略只调整 EC Sensor Hub 标签，保留 SELinux enforcing 和已有权限。封装分别检查 target-files 中的 vendor CIL 和最终 vendor 镜像中的预编译策略。
+
+同一块 USB SSD 从 r11 保留数据升级到 r12。主机读回 KERN-A、android_boot 和 super，三个分区的 SHA-256 均与签名发布镜像一致。主、备 GPT、misc、metadata 及 userdata 首尾各 4 MiB 的摘要与写入前一致。
+
+r12 手动从 USB 完成启动，SELinux 为 enforcing。IIO 节点使用 `wormdingler_ec_sensors` 标签，`dumpsys sensorservice` 枚举加速度计和陀螺仪，普通应用从两者各收到 8 个时间戳递增的三轴样本。U-Boot 记录 USB 初始化、GPT 定位、头部读取和镜像读取分别为 1,365、1、8、169 毫秒。
+
+r12 同次启动中，内置扬声器播放 96,000 帧，麦克风回录中的 913 Hz 分量高于静音基线。前后摄像头各交付 5 帧 640×480 图像。OpenGL ES 3.2 使用 freedreno FD618，Vulkan 使用 Turnip Adreno 618。Surface 硬解输出 H.264 24/24、HEVC 24/24、VP8 50/50、1080p VP9 120/120 帧，VP9 跳转后 60/60 帧。Wi-Fi 已连接，蓝牙为 `ON`，Thermal HAL 正常上报温度，内核未记录 panic、存储 I/O 错误或 Venus 固件崩溃。
+
+USB 验收通过后，使用 `wormdingler-install-emmc --upgrade` 从运行中的 USB 系统将 r12 写入内置 eMMC `/dev/block/mmcblk1`。安装器的直接读回校验通过，另从 eMMC 独立读取 KERN-A、android_boot 和 super，SHA-256 均与签名镜像相同。写入前后的主、备 GPT、misc、metadata 及 userdata 首尾各 4 MiB 摘要相同。
+
+随后手动关机并尝试从内置 eMMC 启动，设备黑屏。Cr50 记录 AP 上电，本次启动没有捕获到 AP UART 输出，ADB 未上线。内置启动尚未通过验收。

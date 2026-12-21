@@ -102,7 +102,7 @@ def check_fstab(ramdisk, vendor):
     print("Verified matching first-stage and vendor EROFS mounts", flush=True)
 
 
-def check_thermal_policy(work):
+def check_precompiled_policy(work):
     vendor_selinux = work / "vendor/etc/selinux"
     for partition, prefix in (("system/system", "plat"), ("system_ext", "system_ext"),
                               ("product", "product")):
@@ -123,6 +123,8 @@ def check_thermal_policy(work):
         rule = rf"\(allow hal_thermal_default sysfs_thermal \({object_class} \(([^)]*)\)\)\)"
         if not any({"open", "read", "getattr"} <= set(perms.split()) for perms in re.findall(rule, policy)):
             raise ValueError(f"Precompiled SELinux policy lacks Thermal HAL {object_class} read permissions")
+    if '/cros-ec-sensorhub." (u object_r wormdingler_ec_sensors ' not in policy:
+        raise ValueError("Precompiled SELinux policy lacks the probe-order-independent EC sensor hub label")
     if subprocess.check_output(["sepolicy-analyze", compiled, "permissive"]).strip():
         raise ValueError("The built vendor partition contains permissive SELinux domains")
     print("Verified the precompiled SELinux policy that init will load", flush=True)
@@ -177,7 +179,7 @@ def pack(product, destination):
         product_files = work / "product"
         system_ext = work / "system_ext"
         check_fstab(unpacked / "ramdisk", vendor)
-        check_thermal_policy(work)
+        check_precompiled_policy(work)
         system_props = (work / "system/system/build.prop").read_text().splitlines()
         if "sys.use_memfd=true" not in system_props:
             raise ValueError("The boot kernel requires memfd for apps using the ashmem API")
