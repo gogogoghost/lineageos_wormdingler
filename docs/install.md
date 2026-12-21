@@ -44,3 +44,13 @@ adb -s "$serial" shell '/debug_ramdisk/su -c "/system/bin/wormdingler-install-em
 ```
 
 看到 `Installation verified` 后关机，拔掉 USB SSD，再从 eMMC 启动。Android 首次启动会创建并加密新的 F2FS 数据分区。
+
+## 更新 Magisk
+
+直接安装前，确认 `boot` 和 `android_boot` 解析到同一设备节点。在内置系统上预期为 `/dev/block/mmcblk1p2`，在 USB 系统上通常为 `/dev/block/sda2`。
+
+```sh
+adb -s "$serial" shell 'readlink -f /dev/block/by-name/boot; readlink -f /dev/block/by-name/android_boot'
+```
+
+r12 发布镜像漏打了这个别名。Magisk 31.1 找不到标准 `boot` 时，兼容探测会先找到 `KERN-A`。遇到这个结果应取消直接安装，先升级到带别名的镜像。只更新 U-Boot 会保留旧的 Android `vendor` 配置。

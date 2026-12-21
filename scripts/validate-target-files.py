@@ -54,6 +54,9 @@ def validate(target_files, product_out=None):
         names = archive.namelist()
         if read_required(archive, "BOOT/cmdline").decode().split() != expected_cmdline:
             raise ValueError("Stale BOOT/cmdline; rebuild target-files-package with the board kernel-cmdline.txt")
+        vendor_init = "VENDOR/etc/init/init.wormdingler.rc"
+        if read_required(archive, vendor_init) != (board / "init.wormdingler.rc").read_bytes():
+            raise ValueError(f"Stale {vendor_init}; rebuild target-files-package with the board init file")
         for name in (*REQUIRED, *SYSTEM_REQUIRED):
             if names.count(name) != 1:
                 raise ValueError(f"target-files must contain exactly one {name}")

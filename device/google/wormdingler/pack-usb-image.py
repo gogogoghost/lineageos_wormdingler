@@ -233,6 +233,11 @@ def pack(product, destination):
         if "interface aidl android.hardware.wifi.supplicant.ISupplicant/default" not in supplicant_service:
             raise ValueError("The built vendor partition lacks the AIDL Wi-Fi supplicant init service")
         vendor_init = (vendor / "etc/init/init.wormdingler.rc").read_text()
+        if vendor_init != (device_dir / "init.wormdingler.rc").read_text():
+            raise ValueError("The built vendor partition contains a stale Wormdingler init file")
+        boot_alias = "symlink /dev/block/by-name/android_boot /dev/block/by-name/boot"
+        if boot_alias not in {line.strip() for line in vendor_init.splitlines()}:
+            raise ValueError("The built vendor partition lacks the Android boot alias for Magisk")
         for directory in ("/data/vendor/wifi", "/data/vendor/wifi/wpa", "/data/vendor/wifi/wpa/sockets"):
             if f"mkdir {directory} 0770 wifi wifi" not in vendor_init:
                 raise ValueError(f"The built vendor partition does not initialize {directory}")

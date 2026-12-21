@@ -62,3 +62,5 @@ unzip -t "$name.zip"
 ```
 
 设备构建还会安装 wormdingler-boot-tool、wormdingler-extract-boot 和 wormdingler-merge-boot。它们用于在设备内部转换 KERN-A 与标准 Android boot image，方便用户使用 Magisk App 修补 ramdisk。转换工具使用 libfdt 直接处理 FIT，不依赖主机上的临时文件或手工拆分 KERN-A。
+
+发布时会在 target-files 和成品 `vendor` 镜像里分别核对 `init.wormdingler.rc` 与板级源码。成品还必须包含把 `/dev/block/by-name/boot` 指向 `android_boot` 的规则，Magisk 直接安装依靠这条别名选择第二阶段。
