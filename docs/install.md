@@ -43,6 +43,8 @@ adb -s "$serial" shell '/debug_ramdisk/su -c "/system/bin/wormdingler-install-em
 adb -s "$serial" shell '/debug_ramdisk/su -c "/system/bin/wormdingler-install-emmc --install"'
 ```
 
+安装器从正在运行的外置盘复制 KERN-A、`android_boot` 和 `super`。在外置系统中使用 Magisk 直接安装后，内置盘会收到外置盘修补后的 `android_boot`。用这条路径验收原版发布包时，在执行 `--install` 前核对这三个源分区与 ZIP 中对应文件的 SHA-256。
+
 看到 `Installation verified` 后关机，拔掉 USB SSD，再从 eMMC 启动。Android 首次启动会创建并加密新的 F2FS 数据分区。
 
 ## 更新 Magisk

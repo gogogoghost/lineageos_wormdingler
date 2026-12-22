@@ -95,4 +95,12 @@ USB 验收通过后，使用 `wormdingler-install-emmc --upgrade` 从运行中�
 
 r14 全量写入外置 SSD 后自动复位。诊断版的 AP 串口显示 U-Boot 匹配 USB 的 KERN-A，成功读取 `android_boot` 的 102,240 个扇区。`Starting kernel ...` 后，U-Boot 在清理 eMMC 设备时触发 SError `0xbe000011`。用诊断构建的 ELF 解析异常地址，定位到 SDCC1 的 `sdhci_set_clock()`。SC7180 的 USB2 PHY 复位偏移已按 Linux GCC 表修正。发布构建从此也初始化早期 AP UART，日志级别维持 4。
 
-r15 从 r14 已签名镜像更新 KERN-A 并重签紧凑包，逐项校验 Android 分区内容与 r14 一致。使用紧凑包干净写入同一块 1 TB SSD 后，KERN-A、`android_boot`、`metadata` 和 `super` 的 SHA-256 均与发布包一致，两份 F2FS 超级块均符合新 `userdata` 容量。AP 串口在 Linux 交接前已开启，记录 U-Boot 从 `board_init_f` 到 `start_kernel` 用时 3.70 秒，eMMC 探测 543 毫秒、USB 初始化 1,345 毫秒、GPT 定位 1 毫秒、头部及镜像读取 8 和 170 毫秒。随后出现 Linux 启动日志，操作者确认 Android 正常启动。r15 的 ADB 硬件回归和内置全新安装验收待完成。
+r15 从 r14 已签名镜像更新 KERN-A 并重签紧凑包，逐项校验 Android 分区内容与 r14 一致。使用紧凑包干净写入同一块 1 TB SSD 后，KERN-A、`android_boot`、`metadata` 和 `super` 的 SHA-256 均与发布包一致，两份 F2FS 超级块均符合新 `userdata` 容量。AP 串口在 Linux 交接前已开启，记录 U-Boot 从 `board_init_f` 到 `start_kernel` 用时 3.70 秒，eMMC 探测 543 毫秒、USB 初始化 1,345 毫秒、GPT 定位 1 毫秒、头部及镜像读取 8 和 170 毫秒。随后出现 Linux 启动日志，操作者确认 Android 正常启动。
+
+r15 USB ADB 回归确认 SELinux enforcing、加密 F2FS、8 MiB 文件写入及摘要读回、Magisk 正确定位 `/dev/block/sda2`。FD618 的 OpenGL 像素读回和 Turnip 的 Vulkan 1024/1024 个值传输均通过。Surface 硬解交付 H.264 12/12、HEVC 12/12、VP8 50/50、1080p VP9 120/120 帧，VP9 跳转后 60/60 帧。扬声器播放完 96,000 帧且麦克风回录检测到 913 Hz，前后摄像头均交付预览帧和 1280×720 JPEG。加速度计、陀螺仪分别收到 12 个样本，BLE 收到 140 条报告，Wi-Fi 和 USB host 工作正常。
+
+从 USB 执行 `wormdingler-install-emmc --install` 完成全新安装，直接 I/O 校验通过，独立核对主备 GPT、KERN-A、`super` 和清空的 userdata 头部。安装前操作者在 USB 上直接更新过 Magisk，安装器读回与该 USB 分区一致。为验收原版 r15，将发布包中的 `android_boot` 写入 eMMC 并单独校验摘要。首次内置启动匹配新建的 KERN-A UUID，读取 `mmc1` 上的第二阶段，U-Boot 从 `board_init_f` 到 `start_kernel` 用时 2.82 秒。Linux 启动后检测到空白的内置 userdata 并启动 F2FS 格式化。
+
+内置首启完成设置，ADB 确认 `/metadata` 挂载自 `mmcblk1p4`，加密 F2FS 数据映射自 `mmcblk1p6`，8 MiB 读写校验通过。Magisk 定位 `/dev/block/mmcblk1p2`，KERN-A、`android_boot` 和 `super` 的摘要均匹配发布包。OpenGL、Vulkan、四种 Surface 硬件解码及 VP9 跳转复测与 USB 结果一致。扬声器和麦克风回录通过，前后摄像头均交付预览和 JPEG，加速度计、陀螺仪各收到 12 个样本，BLE 扫描收到 185 条报告。操作者确认实体输入检查通过，ADB 记录到磁吸键盘、触控板和触控笔输入。两次硬件回归均未出现 panic、存储 I/O 错误或 Venus 固件崩溃。
+
+内置系统用 EC RTC 做了 58 秒定时唤醒测试。内核在该时段完成两次深度休眠并有一次中止，报告唤醒源为 `chromeos-ec`。短按电源键后屏幕和无线 ADB 恢复，前后 boot ID 一致。检查时 USB-C 连接 SuzyQable，电池读取正常并报告放电，USB-C PD 充电及外接显示需使用相应外设单独验收。
