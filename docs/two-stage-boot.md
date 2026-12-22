@@ -16,7 +16,9 @@ U-Boot 将 `android_boot` 读入 `0xA0000000`，并通过 `kernel_addr_r=0x88000
 
 U-Boot 先读取 `android_boot` 的前 4 KiB，再把 `abootimg get size` 返回的字节数向上取整为 512 字节扇区。`setexpr` 按十六进制解析操作数，因此计算使用 `+ 0x1ff` 和 `/ 0x200`。USB 和 eMMC 共用这段计算。算出的扇区数必须在分区范围内，无法解析镜像长度时回退到读取整个分区。
 
-发布构建默认使用 U-Boot 日志级别 4。给构建脚本或发布脚本设置 `WORMDINGLER_UBOOT_DEBUG=1`，可启用 QUP UART 板级时钟和引脚初始化、早期 UART 提示、日志级别 7 和控制台记录。使用 SuzyQable 时，在 Cr50 串口通过 `ccdstate` 检查 AP UART，另在 AP 串口采集 115200 8N1 输出。
+发布和诊断构建均在驱动探测前初始化 QUP UART 时钟、引脚和 USB Hub 供电。发布构建使用日志级别 4，保留启动阶段和耗时输出。设置 `WORMDINGLER_UBOOT_DEBUG=1` 可启用早期 UART 提示、日志级别 7 和控制台记录。使用 SuzyQable 时，在 Cr50 串口通过 `ccdstate` 检查 AP UART，另在 AP 串口采集 115200 8N1 输出。若串口出现异常，使用该次构建的 `u-boot` ELF 及日志中标为 `(reloc)` 的地址运行 `addr2line -afi -e u-boot ADDRESS`。
+
+SC7180 GCC 的 USB2 PHY 复位寄存器偏移是 `0x26000` 和 `0x26004`，与板级 Linux 驱动的复位表一致。`0x12000` 所在区段属于 SDCC1。r14 在初始化 eMMC 后扫描 USB，错误的复位地址使已探测的 eMMC 在 `bootm` 的设备清理阶段访问寄存器时触发 SError。排查这类复位时，应继续采集 `Starting kernel ...` 之后的串口输出，直到看到 Linux 自身的日志。
 
 诊断版确认 eMMC 是启动盘后，将最近一次检查点和内存中的控制台输出保存到 eMMC `misc` 最后 64 KiB。若 Android 未启动，可从外置盘恢复后通过 ADB 读取。检查点只会在 eMMC 初始化并识别分区后写入。每次新检查点替换上一次，头部的 `console_overflow` 标明记录缓冲区是否已满。发布模式不写入这块区域。
 

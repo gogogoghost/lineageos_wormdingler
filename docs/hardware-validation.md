@@ -1,13 +1,17 @@
 # 硬件回归检查
 
-以下检查用于 USB 启动后的 ADB 回归。测试不需要重启设备，避免设备按默认启动顺序回到内置存储。
+发布验收先用全量签名 ZIP 干净写入外置 SSD，完成一次 USB 冷启动及 ADB 回归，再用同一版写入 eMMC，手动切换内置启动并重复 ADB 回归。每次用发布构建采集从上电到内核交接的 AP 串口，记录 `KERN-A`、`android_boot` 和 `super` 的读回摘要。测试阶段保持当前启动状态，切换介质由操作者手动进行。
 
     serial=DEVICE_IP:ADB_PORT
     adb connect "$serial"
     adb -s "$serial" shell getprop ro.boot.verifiedbootstate
+    adb -s "$serial" shell getprop ro.boot.boot_part_uuid
     adb -s "$serial" shell 'cat /proc/sys/kernel/random/boot_id; grep " /metadata " /proc/mounts'
     adb -s "$serial" shell getprop ro.boot.uboot_timing_ms
+    adb -s "$serial" shell readlink -f /dev/block/by-name/boot
     adb -s "$serial" shell getenforce
+
+将 `ro.boot.boot_part_uuid` 与本次写盘后的 KERN-A PARTUUID 核对。外置启动的耗时字段以 `usb,` 开头，`/metadata` 和 `boot` 应分别来自外置盘的第 4 和第 2 分区。内置启动时字段以 `mmc,` 开头，两个路径分别为 `/dev/block/mmcblk1p4` 和 `/dev/block/mmcblk1p2`。内置启动验证时可保留外置 SSD，以检查两个可用系统同时存在时仍然选中内置盘。
 
 图形栈应报告 freedreno、FD618 和 OpenGL ES 3.2。Vulkan 复测使用 Turnip Adreno 618，检查 API 版本和 GPU buffer 传输。硬件解码使用 MediaCodec 显式选中 c2.v4l2.avc.decoder、c2.v4l2.hevc.decoder、c2.v4l2.vp8.decoder 和 c2.v4l2.vp9.decoder，通过 Surface 接收并统计输出帧。VP9 另测 1080p 播放和跳转，记录解码前后的 boot ID 并检查 Venus 固件错误。
 
@@ -86,3 +90,9 @@ USB 验收通过后，使用 `wormdingler-install-emmc --upgrade` 从运行中�
 随后手动关机并尝试从内置 eMMC 启动，设备黑屏。Cr50 记录 AP 上电，本次启动没有捕获到 AP UART 输出，ADB 未上线。内置启动尚未通过验收。
 
 替换为带启动盘 UUID 校验的诊断版 KERN-A 后，SuzyQable 捕获到 U-Boot 匹配内置 KERN-A、从 `mmc 1` 读取 `android_boot` 的头部和全部 102,240 个所需扇区，并交接给 Linux。Linux 随后访问 `/dev/block/mmcblk1p6`。外置 SSD 仍使用 r12 的 KERN-A，外置路径的新版实机验收待完成。
+
+## 2026-12-22 全新 USB 启动回归
+
+r14 全量写入外置 SSD 后自动复位。诊断版的 AP 串口显示 U-Boot 匹配 USB 的 KERN-A，成功读取 `android_boot` 的 102,240 个扇区。`Starting kernel ...` 后，U-Boot 在清理 eMMC 设备时触发 SError `0xbe000011`。用诊断构建的 ELF 解析异常地址，定位到 SDCC1 的 `sdhci_set_clock()`。SC7180 的 USB2 PHY 复位偏移已按 Linux GCC 表修正。发布构建从此也初始化早期 AP UART，日志级别维持 4。
+
+r15 从 r14 已签名镜像更新 KERN-A 并重签紧凑包，逐项校验 Android 分区内容与 r14 一致。使用紧凑包干净写入同一块 1 TB SSD 后，KERN-A、`android_boot`、`metadata` 和 `super` 的 SHA-256 均与发布包一致，两份 F2FS 超级块均符合新 `userdata` 容量。AP 串口在 Linux 交接前已开启，记录 U-Boot 从 `board_init_f` 到 `start_kernel` 用时 3.70 秒，eMMC 探测 543 毫秒、USB 初始化 1,345 毫秒、GPT 定位 1 毫秒、头部及镜像读取 8 和 170 毫秒。随后出现 Linux 启动日志，操作者确认 Android 正常启动。r15 的 ADB 硬件回归和内置全新安装验收待完成。

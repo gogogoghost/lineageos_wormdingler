@@ -46,7 +46,10 @@ if [[ -z ${WORMDINGLER_UBOOT_SOURCE:-} ]]; then
     git -C "$repository" worktree add --quiet --detach "$source_dir" "$version"
 fi
 
-if ! grep -q 'config CLK_QCOM_SC7180' "$source_dir/drivers/clk/qcom/Kconfig"; then
+# The FDT handoff patch also edits of_fixup.c. Check the GCC driver itself
+# so a local tree with the old reset map cannot silently enter a build.
+if ! git -C "$source_dir" apply --reverse --check \
+    --include=drivers/clk/qcom/clock-sc7180.c "$clock_patch" 2>/dev/null; then
     git -C "$source_dir" apply --whitespace=nowarn "$clock_patch"
 fi
 if ! grep -q 'board-provided scratch address' "$source_dir/boot/image-android.c"; then
@@ -128,19 +131,19 @@ scripts_config="$source_dir/scripts/config"
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_ADDR 0xB0000000
 "$scripts_config" --file "$build_dir/.config" --set-val FASTBOOT_BUF_SIZE 0x07000000
 "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART
+# Bring up QUP UART and the Wormdingler USB hub rail before driver probing.
+"$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_BOARD_INIT
 # Keep startup timing available at the normal release log level.
 "$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE
 "$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE_REPORT
 "$scripts_config" --file "$build_dir/.config" --enable BOOTSTAGE_FDT
 if [[ ${WORMDINGLER_UBOOT_DEBUG:-0} == 1 ]]; then
     "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_ANNOUNCE
-    "$scripts_config" --file "$build_dir/.config" --enable DEBUG_UART_BOARD_INIT
     "$scripts_config" --file "$build_dir/.config" --enable CONSOLE_RECORD
     "$scripts_config" --file "$build_dir/.config" --set-val CONSOLE_RECORD_OUT_SIZE 0xF000
     "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 7
 else
     "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_ANNOUNCE
-    "$scripts_config" --file "$build_dir/.config" --disable DEBUG_UART_BOARD_INIT
     "$scripts_config" --file "$build_dir/.config" --disable CONSOLE_RECORD
     "$scripts_config" --file "$build_dir/.config" --set-val LOG_DEFAULT_LEVEL 4
 fi
@@ -164,6 +167,10 @@ for symbol in DISPLAY_CPUINFO BOOTMETH_ANDROID EFI_LOADER EFI_LOADER_HII EFI_DEV
     "$scripts_config" --file "$build_dir/.config" --disable "$symbol"
 done
 make -C "$source_dir" O="$build_dir" olddefconfig
+if ! grep -Fxq 'CONFIG_DEBUG_UART_BOARD_INIT=y' "$build_dir/.config"; then
+    printf 'Wormdingler requires early AP UART and USB hub initialization.\n' >&2
+    exit 1
+fi
 make -C "$source_dir" O="$build_dir" u-boot-dtb.bin dtbs -j"${WORMDINGLER_UBOOT_JOBS:-$(nproc)}"
 
 if [[ $(fdtget -t s "$build_dir/dts/dt.dtb" /aliases mmc1) != /soc@0/mmc@7c4000 ]]; then

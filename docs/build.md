@@ -30,7 +30,7 @@ Depthcharge 启动分区使用 Chromebook 开发者模式可接受的 vboot 密�
 
 `package-release.sh` 用签名后的目标文件重建动态分区并给同一构建的启动 ramdisk 加入 Magisk。脚本同时构建官方 U-Boot v2025.01，将 U-Boot 放入 vboot KERN-A，并把标准 Android boot image 放入独立的 `android_boot` 分区。脚本保持数据加密设置，校验 DTB、内核及启动配置，再生成原始镜像和紧凑 ZIP。已有本次编译的目标文件时可以只重新执行签名封装。输出目录需使用新路径。
 
-U-Boot 默认在临时工作树从 `v2025.01` 应用仓库里的补丁和 `u-boot.env`。本机 U-Boot 源码目录用作 Git 缓存，默认封装不会使用其中未提交的调整。`WORMDINGLER_UBOOT_SOURCE` 用于明确指定开发工作树。升级 U-Boot 前应核对 SC7180 时钟、QMP USB3 PHY、Realtek Hub、内存和蓝牙设备树交接，并复测 USB 启动、eMMC 回退及 Fastboot。
+U-Boot 默认在临时工作树从 `v2025.01` 应用仓库里的补丁和 `u-boot.env`。本机 U-Boot 源码目录用作 Git 缓存，默认封装不会使用其中未提交的调整。`WORMDINGLER_UBOOT_SOURCE` 用于明确指定开发工作树。若开发工作树仍带有旧版 SC7180 GCC 补丁，从干净的 `v2025.01` 工作树重建。更新 U-Boot 时核对 SC7180 时钟及复位表、QMP USB3 PHY、Realtek Hub、内存和蓝牙设备树交接，并复测 USB、eMMC 和 Fastboot。
 
 ```sh
 ./scripts/package-release.sh "$android_root" \

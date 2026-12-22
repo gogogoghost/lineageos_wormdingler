@@ -57,9 +57,9 @@ index 75a880f0..1a8ccaf3 100644
 +{
 +	const phys_addr_t gcc = 0x00100000;
 +	const phys_addr_t tlmm = 0x03500000;
-+	const phys_addr_t south = 0x00400000;
-+	const phys_addr_t gpio44 = tlmm + south + 44 * 0x1000;
-+	const phys_addr_t gpio45 = tlmm + south + 45 * 0x1000;
++	const phys_addr_t north = 0x00400000;
++	const phys_addr_t gpio44 = tlmm + north + 44 * 0x1000;
++	const phys_addr_t gpio45 = tlmm + north + 45 * 0x1000;
 +	const phys_addr_t gpio84 = tlmm + 84 * 0x1000;
 +
 +	setbits_le32(gcc + 0x52008, BIT(19) | BIT(20) | BIT(21) | BIT(24));
@@ -288,7 +288,7 @@ new file mode 100644
 index 00000000..4599c919
 --- /dev/null
 +++ b/drivers/clk/qcom/clock-sc7180.c
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,175 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Minimal Qualcomm SC7180 GCC driver for first-stage U-Boot.
@@ -423,8 +423,9 @@ index 00000000..4599c919
 +}
 +
 +static const struct qcom_reset_map sc7180_resets[] = {
-+	[GCC_QUSB2PHY_PRIM_BCR] = { 0x12000 },
-+	[GCC_QUSB2PHY_SEC_BCR] = { 0x12004 },
++	/* Match Linux gcc-sc7180.c. The 0x12000 region belongs to SDCC1. */
++	[GCC_QUSB2PHY_PRIM_BCR] = { 0x26000 },
++	[GCC_QUSB2PHY_SEC_BCR] = { 0x26004 },
 +	[GCC_UFS_PHY_BCR] = { 0x77000 },
 +	[GCC_USB30_PRIM_BCR] = { 0xf000 },
 +	[GCC_USB3_DP_PHY_PRIM_BCR] = { 0x50008 },
