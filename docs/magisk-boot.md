@@ -1,19 +1,31 @@
-# Magisk 启动镜像修补
+# Magisk 使用说明
 
-Duet 3 的启动分区名为 KERN-A，它是 ChromeOS vboot kernel partition，内部 payload 是 U-Boot 第一阶段。标准 Android boot image 位于独立的 android_boot 分区，所以不能把 KERN-A 直接交给 Magisk App。
+发布包已内置 Magisk。使用 r15 时，可以在 Magisk App 中选择「安装 → 直接安装」。
 
-系统镜像内置的 root 脚本从 android_boot 分区提取标准 boot image，供 Magisk App 修补。合并脚本只更新 android_boot，不会改动已经通过 vboot 校验的 KERN-A。用户不需要提取开发者密钥，也不需要手工调用 vboot 工具。
+## 更新 Magisk
 
-## 提取标准 boot.img
-
-在设备上打开 ADB shell，进入 Magisk 授权的 root shell，然后运行
+从要更新的磁盘启动 LineageOS。确认 `boot` 和 `android_boot` 解析到同一分区。在内置系统上应是 `/dev/block/mmcblk1p2`，在 USB 系统上通常是 `/dev/block/sda2`。可用 [ADB](install.md#连接-adb) 检查。
 
 ~~~sh
-su
+adb -s "$serial" shell 'readlink -f /dev/block/by-name/boot; readlink -f /dev/block/by-name/android_boot'
+~~~
+
+确认结果后，在 Magisk App 中直接安装，并按提示重启。如果更新的是外置系统，重启时手动选择从 USB 启动。缺少 `boot` 别名的旧版本需要先更新 LineageOS，再使用 Magisk 的直接安装。
+
+## 手动修补 Android 启动镜像
+
+U-Boot 位于 KERN-A，Magisk 使用的标准 Android 启动镜像位于同一磁盘的 `android_boot`。需要手动修补文件时，可以使用设备内置的提取和合并工具。
+
+### 提取标准 boot.img
+
+在设备上打开 ADB shell，进入 Magisk 授权的 root shell，再运行提取工具。
+
+~~~sh
+/debug_ramdisk/su
 /system/bin/wormdingler-extract-boot
 ~~~
 
-脚本默认读取 /dev/block/by-name/android_boot，输出到 /data/local/tmp/wormdingler-boot/boot.img。也可以指定分区和输出目录
+脚本默认读取 `/dev/block/by-name/android_boot`，输出到 `/data/local/tmp/wormdingler-boot/boot.img`。也可以指定分区和输出目录。
 
 ~~~sh
 /system/bin/wormdingler-extract-boot /dev/block/by-name/android_boot /data/local/tmp/boot-work
@@ -21,30 +33,26 @@ su
 
 把 boot.img 复制到电脑，在 Magisk App 中选择安装、选择并修补文件。Magisk 生成的 magisk_patched*.img 再复制回设备。这个文件仍然是临时 Android boot image。
 
-## 合并并生成 android_boot
+### 合并并写回 android_boot
 
-假设修补后的文件位于 /data/local/tmp/magisk_patched.img
+以下命令以 `/data/local/tmp/magisk_patched.img` 为修补文件的路径。
 
 ~~~sh
-su
+/debug_ramdisk/su
 /system/bin/wormdingler-merge-boot /data/local/tmp/magisk_patched.img
 ~~~
 
-脚本默认生成 /data/local/tmp/wormdingler-android_boot-magisk.img，并打印 SHA-256 和写入命令。脚本只生成文件，不会自动写入块设备。确认输出无误后才执行
+脚本默认生成 `/data/local/tmp/wormdingler-android_boot-magisk.img`，并打印 SHA-256 和写入命令。确认输出及目标分区后，手动写回。
 
 ~~~sh
-dd if=/data/local/tmp/wormdingler-android_boot-magisk.img    of=/dev/block/by-name/android_boot bs=4M conv=fsync
+dd if=/data/local/tmp/wormdingler-android_boot-magisk.img of=/dev/block/by-name/android_boot bs=4M conv=fsync
 sync
 ~~~
 
-可以通过第二、第三个参数选择输出路径和源分区
+可以通过第二、第三个参数选择输出路径和源分区。
 
 ~~~sh
 /system/bin/wormdingler-merge-boot PATCHED_BOOT OUTPUT_BOOT SOURCE_BOOT
 ~~~
 
 合并时会检查 Android boot header、内核、DTB 和输出容量。Magisk App 如果改写了内核或 DTB，脚本会拒绝生成输出，避免破坏当前设备的启动链。
-
-## 重要限制
-
-普通 Android boot image 由 U-Boot 第二阶段加载。设备仍然需要 ChromeOS vboot KERN-A，但 Magisk 更新不再触碰 KERN-A 的签名和配置区。
