@@ -6,7 +6,7 @@ Duet 3 的 ChromeOS 开发者模式从 vboot `KERN-A` 启动。`KERN-A` 承载�
 
 自动启动的第一次 USB 扫描保留各 Hub 的电源稳定时间，随后最多等待 300 毫秒判断端口连接。如果快速扫描未能定位匹配的盘，U-Boot 用默认 1,000 毫秒的连接等待重扫 USB。手动 `usb start` 与 Fastboot 使用默认连接等待。串口分别记录第一次扫描和完整重扫的时间。
 
-这让 Magisk 只需要修补标准 Android boot image。更新 Magisk 时不需要重新签署或重建 `KERN-A`，也不会改动 U-Boot 第一阶段。设备内的提取和合并脚本默认操作 `/dev/block/by-name/android_boot`，输出文件仍需人工复核后写回该分区。
+这让 Magisk 只需要修补标准 Android boot image。更新 Magisk 时不需要重新签署或重建 `KERN-A`，也不会改动 U-Boot 第一阶段。`android_boot` 分区本身就是标准 Android 启动镜像，既可通过 `/dev/block/by-name/boot` 别名在 Magisk App 中直接安装，也可直接导出该分区镜像进行修补并写回，无需提取或合并工具。
 
 构建脚本基于 U-Boot v2025.01。打包脚本为 `u-boot-dtb.bin` 添加 ARM64 Image 头和入口跳板，再与板级 DTB 一起装入 FIT，最后生成 vboot 签名的 `KERN-A`。Depthcharge 从 FIT 选择对应机型的配置，再进入 U-Boot。
 

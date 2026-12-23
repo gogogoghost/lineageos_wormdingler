@@ -27,21 +27,3 @@ cc_binary_host {
         },
     },
 }
-
-cc_binary {
-    name: "wormdingler-boot-tool",
-    srcs: ["boot-tool/wormdingler-boot-tool.cpp"],
-    shared_libs: ["libfdt"],
-    cflags: ["-Wall", "-Wextra", "-Werror"],
-}
-
-sh_binary {
-    name: "wormdingler-extract-boot",
-    src: "boot-tool/extract-boot.sh",
-}
-
-sh_binary {
-    name: "wormdingler-merge-boot",
-    src: "boot-tool/merge-boot.sh",
-    required: ["wormdingler-boot-tool"],
-}

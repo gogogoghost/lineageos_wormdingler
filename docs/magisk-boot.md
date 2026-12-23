@@ -14,45 +14,29 @@ adb -s "$serial" shell 'readlink -f /dev/block/by-name/boot; readlink -f /dev/bl
 
 ## 手动修补 Android 启动镜像
 
-U-Boot 位于 KERN-A，Magisk 使用的标准 Android 启动镜像位于同一磁盘的 `android_boot`。需要手动修补文件时，可以使用设备内置的提取和合并工具。
+由于采用两阶段启动，U-Boot 位于 `KERN-A`，而 `android_boot` 本身就是标准的 Android 启动镜像（`ANDROID!` 格式），**无需任何提取或合并步骤**。需要手动修补文件时，直接备份并修补 `android_boot` 分区镜像即可。
 
-### 提取标准 boot.img
+### 导出 android_boot
 
-在设备上打开 ADB shell，进入 Magisk 授权的 root shell，再运行提取工具。
-
-~~~sh
-/debug_ramdisk/su
-/system/bin/wormdingler-extract-boot
-~~~
-
-脚本默认读取 `/dev/block/by-name/android_boot`，输出到 `/data/local/tmp/wormdingler-boot/boot.img`。也可以指定分区和输出目录。
-
-~~~sh
-/system/bin/wormdingler-extract-boot /dev/block/by-name/android_boot /data/local/tmp/boot-work
-~~~
-
-把 boot.img 复制到电脑，在 Magisk App 中选择安装、选择并修补文件。Magisk 生成的 magisk_patched*.img 再复制回设备。这个文件仍然是临时 Android boot image。
-
-### 合并并写回 android_boot
-
-以下命令以 `/data/local/tmp/magisk_patched.img` 为修补文件的路径。
+在设备上打开 ADB shell，进入 Magisk 授权的 root shell，将 `android_boot` 导出为镜像文件。
 
 ~~~sh
 /debug_ramdisk/su
-/system/bin/wormdingler-merge-boot /data/local/tmp/magisk_patched.img
+dd if=/dev/block/by-name/android_boot of=/data/local/tmp/android_boot.img bs=4M
 ~~~
 
-脚本默认生成 `/data/local/tmp/wormdingler-android_boot-magisk.img`，并打印 SHA-256 和写入命令。确认输出及目标分区后，手动写回。
+也可以用 `adb pull /data/local/tmp/android_boot.img` 复制到电脑，或直接在设备上读取。
+
+在 Magisk App 中选择「安装 → 选择并修补一个文件」，选中 `android_boot.img`。Magisk 会生成 `magisk_patched*.img`（同样是标准 Android 启动镜像）。
+
+### 写回 android_boot
+
+将修补后的文件确认无误后（假设路径为 `/data/local/tmp/magisk_patched.img`），写回 `android_boot` 分区并重启。**不要写入 `KERN-A`。**
 
 ~~~sh
-dd if=/data/local/tmp/wormdingler-android_boot-magisk.img of=/dev/block/by-name/android_boot bs=4M conv=fsync
+/debug_ramdisk/su
+dd if=/data/local/tmp/magisk_patched.img of=/dev/block/by-name/android_boot bs=4M conv=fsync
 sync
 ~~~
 
-可以通过第二、第三个参数选择输出路径和源分区。
-
-~~~sh
-/system/bin/wormdingler-merge-boot PATCHED_BOOT OUTPUT_BOOT SOURCE_BOOT
-~~~
-
-合并时会检查 Android boot header、内核、DTB 和输出容量。Magisk App 如果改写了内核或 DTB，脚本会拒绝生成输出，避免破坏当前设备的启动链。
+如果是外置 USB 系统，重启时手动选择从 USB 启动。建议在写入前保留一份原始 `android_boot.img` 备份，以便修补异常时恢复。
