@@ -7,7 +7,7 @@
 - 准备一台 Linux 电脑、一块可清空的 USB SSD 和 USB-C 转接线或硬盘盒。写盘需要 Python 3、`cgpt` 和 `resize.f2fs`。在 Debian 上可用 `sudo apt install python3 cgpt f2fs-tools` 安装。
 - 备份 Chromebook 和 SSD 上需要保留的数据。首次启用开发者模式会清除 ChromeOS 用户数据，写盘会覆盖整个 SSD。
 - 让 Chromebook 进入[开发者模式](https://www.chromium.org/chromium-os/developer-library/guides/device/developer-mode/)。在仍能进入 ChromeOS 时，在开发者 shell 运行 `sudo crossystem dev_boot_usb=1` 启用外部存储引导。
-- 从 [r15 发布页](https://github.com/gogogoghost/lineageos_wormdingler/releases/tag/r15)下载 ZIP 和同名的 `.zip.sha256`，将两者放在同一目录。ZIP 可以直接交给项目里的写盘脚本。
+- 从 [最新发布页](https://github.com/gogogoghost/lineageos_wormdingler/releases/latest)下载 ZIP 和同名的 `.zip.sha256`，将两者放在同一目录。ZIP 可以直接交给项目里的写盘脚本。
 
 GitHub Release 页面也显示每个附件的 SHA-256。只有 ZIP 时，从发布页复制 ZIP 的摘要（64 个十六进制字符），在下载目录生成脚本所需的校验文件。
 

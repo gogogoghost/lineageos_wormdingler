@@ -37,6 +37,8 @@ Android 基线来自 LineageOS 的 manifest 提交 `8f999e214b9134cad51f34ff78ac
 
 32 GB 主机上，如果 Soong 分析因内存不足被终止，可在空闲时重试，并用 `taskset` 限制构建进程可用的 CPU。例如在可用 CPU 包含 0–7 的主机上，在原构建命令前加 `LINEAGE_BUILD_JOBS=4 NINJA_HIGHMEM_NUM_JOBS=1 taskset -c 0-7`。
 
+小改动触发大范围编译时，可查 `out/siso_explain`。若记录显示现有对象文件比主机工具、生成头文件或接口产物旧，构建器会重建依赖这些文件的目标。继续用同一个输出目录跑完标准构建，再从本次生成的 `target-files-package` 签名封装。
+
 ## 签名和封装
 
 首次构建会在所指定的仓库外目录生成 Android APK 与 APEX 签名密钥。后续版本请沿用同一目录并妥善备份。签名映射保留 APK 共享签名关系，Magisk APK 保留上游签名。发布 ZIP 同时生成 `.sha256`、`.sig` 和 `release-public.pem`。[Android 发布签名说明](https://source.android.com/docs/core/ota/sign_builds)
@@ -63,7 +65,9 @@ U-Boot 默认在临时工作树从 `v2025.01` 应用仓库里的补丁和 `u-boo
 
 音频的三处源码一起验收。`patches/external-tinyalsa_new.patch` 按 ALSA 协商的周期和缓冲区大小分配 PCM 映射，`patches/hardware-interfaces.patch` 保留扬声器连续输出，`device.mk` 选择 speaker device 1 和两个 period。
 
-SC7180 Venus 固件固定为 `VIDEO.VE.5.4-00058-PROD-4`。准备脚本按固定版本准备固件，打包时核对镜像内固件的 SHA-256。arm64 的 libc `poll()` 使用 `ppoll(2)`，封装检查基础 seccomp 策略中的 `ppoll` 条目。发布前通过 Surface 播放和跳转验证硬解帧数及内核日志。
+SC7180 Venus 固件固定为 `VIDEO.VE.5.4-00058-PROD-4`。准备脚本按固定版本准备固件，打包时核对镜像内固件的 SHA-256。arm64 的 libc `poll()` 使用 `ppoll(2)`，封装检查基础 seccomp 策略中的 `ppoll` 条目。发布前用至少十秒的样本验证 H.264、HEVC、VP8 和 VP9 的 Surface 硬解。按时间戳将硬解画面的 YUV 采样值与软件解码参考对照，并检查连续播放、跳转、帧数和内核报错。
+
+相机 HAL 启动前，`wormdingler-camera-labels` 会修复仍带通用标签的 V4L2 子设备。保留 `ueventd.wormdingler.rc` 和修复服务使用同一个 `cameraserver` 用户。发布前冷启动多次，检查所有 `/dev/v4l-subdev*` 的 SELinux 标签为 `video_device`，并在前后摄像头上分别验证预览和 JPEG 拍照。
 
 Android 工作树位于独立的目录中。修改移植仓库中的板级文件后，运行 `./scripts/prepare.sh --sync-board-files "$android_root"` 同步板级文件，再运行 `build.sh`。只执行 `prepare.sh` 时会报告已有文件差异。`package-release.sh` 在封装前也会比较两个工作树中的板级文件。
 
@@ -80,4 +84,4 @@ unzip -t "$name.zip"
 
 发布时会在 target-files 和成品 `vendor` 镜像里分别核对 `init.wormdingler.rc` 与板级源码。成品还必须包含把 `/dev/block/by-name/boot` 指向 `android_boot` 的规则，Magisk 直接安装依靠这条别名选择第二阶段。
 
-发布前按[安装指南](install.md)使用签名 ZIP 从 USB 和 eMMC 分别完成全新安装。检查两次启动的 KERN-A PARTUUID、`/metadata` 来源、Magisk 的 `boot` 别名和三项发布分区摘要，并复测 [README 所列硬件功能](../README.md#r15-实机通过的功能)。
+发布前按[安装指南](install.md)使用签名 ZIP 从 USB 和 eMMC 分别完成全新安装。检查两次启动的 KERN-A PARTUUID、`/metadata` 来源、Magisk 的 `boot` 别名和三项发布分区摘要，并复测 [README 所列硬件功能](../README.md#实机状态)。

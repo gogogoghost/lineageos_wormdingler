@@ -24,7 +24,10 @@ on early-boot
 
 service wormdingler-camera-labels /vendor/bin/wormdingler-camera-labels
     class hal
-    user root
+    # ueventd assigns the subdevices to cameraserver. The inode owner can
+    # restore security.selinux using the domain's existing relabel rules.
+    user cameraserver
+    group camera
     disabled
     oneshot
 

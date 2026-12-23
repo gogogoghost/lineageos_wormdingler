@@ -14,3 +14,7 @@ allow hal_graphics_allocator_default graphics_device:chr_file getattr;
 
 # Mesa enumerates primary-node metadata when starting the boot animation.
 allow bootanim graphics_device:chr_file getattr;
+
+# Mesa enumerates primary DRM node metadata when initializing EGL/Vulkan.
+allow { appdomain -isolated_app } graphics_device:chr_file getattr;
+allow system_server graphics_device:chr_file getattr;

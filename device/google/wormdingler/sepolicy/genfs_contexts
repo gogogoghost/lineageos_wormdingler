@@ -25,3 +25,10 @@ genfscon sysfs /devices/platform/soc@0/a6f8800.usb/a600000.usb/xhci-hcd.3.auto/u
 genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/a80000.spi:ec@0:cbas/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/a80000.spi:ec@0:keyboard-controller/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/cros-ec-dev.0.auto/cros-ec-rtc.6.auto/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/cros-ec-dev.0.auto/cros-ec-rtc.6.auto/rtc/rtc0/alarmtimer.7.auto/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc@0/ac0000.geniqup/a80000.spi/spi_master/spi6/spi6.0/a80000.spi:ec@0:i2c-tunnel/i2c-14/14-000b/power_supply/sbs-14-000b/wakeup u:object_r:sysfs_wakeup:s0
+
+# Stylus HID battery power supply and its wakeup node.
+genfscon sysfs /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-4/4-0001/0018:0603:604A.0001/power_supply u:object_r:wormdingler_stylus_battery:s0
+genfscon sysfs /devices/platform/soc@0/8c0000.geniqup/890000.i2c/i2c-4/4-0001/0018:0603:604A.0001/power_supply/hid-0018:0603:604A.0001-battery/wakeup u:object_r:sysfs_wakeup:s0

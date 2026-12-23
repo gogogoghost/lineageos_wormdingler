@@ -1,6 +1,6 @@
 # Magisk 使用说明
 
-发布包已内置 Magisk。使用 r15 时，可以在 Magisk App 中选择「安装 → 直接安装」。
+发布包已内置 Magisk，可以在 Magisk App 中选择「安装 → 直接安装」。
 
 ## 更新 Magisk
 

@@ -115,7 +115,7 @@ index 284b094..66f3a27 100644
                                                           ::base::Unretained(this)),
                                     ::base::BindRepeating(&V4L2DecodeComponent::onOutputFrameReady,
 diff --git a/v4l2/V4L2Decoder.cpp b/v4l2/V4L2Decoder.cpp
-index 52b63b1..e139af0 100644
+index 52b63b1..847b615 100644
 --- a/v4l2/V4L2Decoder.cpp
 +++ b/v4l2/V4L2Decoder.cpp
 @@ -9,10 +9,12 @@
@@ -202,7 +202,7 @@ index 52b63b1..e139af0 100644
      ALOGV("%s(inputPixelFormat=%u, inputBufferSize=%zu)", __func__, inputPixelFormat,
            inputBufferSize);
      ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
-@@ -202,14 +218,16 @@ bool V4L2Decoder::setupInputFormat(const uint32_t inputPixelFormat, const size_t
+@@ -202,14 +218,17 @@ bool V4L2Decoder::setupInputFormat(const uint32_t inputPixelFormat, const size_t
      }
  
      // Setup the input format.
@@ -217,11 +217,37 @@ index 52b63b1..e139af0 100644
  
 -    if (mInputQueue->allocateBuffers(kNumInputBuffers, V4L2_MEMORY_DMABUF) == 0) {
 +    const auto memory = usesMmapInput() ? V4L2_MEMORY_MMAP : V4L2_MEMORY_DMABUF;
++    if (memory == V4L2_MEMORY_MMAP) ALOGI("Using V4L2 MMAP input buffers");
 +    if (mInputQueue->allocateBuffers(kNumInputBuffers, memory) == 0) {
          ALOGE("Failed to allocate input buffer.");
          return false;
      }
-@@ -347,6 +365,45 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+@@ -307,6 +326,9 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+     }
+ 
+     const ui::Size codedSize(format->fmt.pix_mp.width, format->fmt.pix_mp.height);
++    // Venus VIDIOC_S_FMT resets inst->crop to the aligned coded size.
++    const std::optional<Rect> initialVisibleRect =
++            mDeferInitialCapture ? std::optional<Rect>(getVisibleRect(codedSize)) : std::nullopt;
+     if (!setupOutputFormat(codedSize, format->fmt.pix_mp.pixelformat)) {
+         return false;
+     }
+@@ -316,7 +338,13 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
+         return false;
+     }
+     mCodedSize.set(adjustedFormat->fmt.pix_mp.width, adjustedFormat->fmt.pix_mp.height);
+-    mVisibleRect = getVisibleRect(mCodedSize);
++    if (initialVisibleRect &&
++        contains(Rect(mCodedSize.width, mCodedSize.height), *initialVisibleRect) &&
++        !initialVisibleRect->isEmpty()) {
++        mVisibleRect = *initialVisibleRect;
++    } else {
++        mVisibleRect = getVisibleRect(mCodedSize);
++    }
+ 
+     ALOGI("Need %zu output buffers. coded size: %s, visible rect: %s", *numOutputBuffers,
+           toString(mCodedSize).c_str(), toString(mVisibleRect).c_str());
+@@ -347,6 +375,45 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
      return true;
  }
  
@@ -267,7 +293,7 @@ index 52b63b1..e139af0 100644
  void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB decodeCb) {
      ATRACE_CALL();
      ALOGV("%s(id=%d)", __func__, buffer->id);
-@@ -359,6 +416,34 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB
+@@ -359,6 +426,34 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB
          return;
      }
  
@@ -302,7 +328,7 @@ index 52b63b1..e139af0 100644
      if (mState == State::Idle) {
          setState(State::Decoding);
      }
-@@ -366,8 +451,10 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB
+@@ -366,8 +461,10 @@ void V4L2Decoder::decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB
      // To determine if the DRC is pending, the access to the frame data is
      // required. It's not possible to access the frame directly for the secure
      // playback, so this check must be skipped. b/279834186
@@ -314,7 +340,7 @@ index 52b63b1..e139af0 100644
  
      mDecodeRequests.push(DecodeRequest(std::move(buffer), std::move(decodeCb)));
      pumpDecodeRequest();
-@@ -430,6 +517,15 @@ void V4L2Decoder::pumpDecodeRequest() {
+@@ -430,6 +527,15 @@ void V4L2Decoder::pumpDecodeRequest() {
              // This is likely to happen in the event of that the first resolution
              // change event wasn't dequeued before the drain request.
              if (!mOutputQueue->isStreaming()) {
@@ -330,7 +356,7 @@ index 52b63b1..e139af0 100644
                  ALOGV("Wait for output queue to start streaming");
                  return;
              }
-@@ -462,6 +558,38 @@ void V4L2Decoder::pumpDecodeRequest() {
+@@ -462,6 +568,38 @@ void V4L2Decoder::pumpDecodeRequest() {
              return;
          }
  
@@ -344,7 +370,7 @@ index 52b63b1..e139af0 100644
 +            C2ReadView source = buffer.dmabuf.map().get();
 +            if (source.error() != C2_OK || !source.data() ||
 +                buffer.size > source.capacity() || buffer.size > inputBuffer->getPlaneSize(0)) {
-+                ALOGE("Invalid Venus VP9 input buffer");
++                ALOGE("Invalid Venus MMAP input buffer");
 +                onError();
 +                return;
 +            }
@@ -358,7 +384,7 @@ index 52b63b1..e139af0 100644
 +            inputBuffer->setPlaneDataOffset(0, 0);
 +            inputBuffer->setPlaneBytesUsed(0, buffer.size);
 +            if (!std::move(*inputBuffer).queueMMap()) {
-+                ALOGE("Failed to queue Venus VP9 MMAP input buffer");
++                ALOGE("Failed to queue Venus MMAP input buffer");
 +                onError();
 +                return;
 +            }
@@ -369,7 +395,7 @@ index 52b63b1..e139af0 100644
          auto dma_buf_id = getDmabufId(mDecodeRequests.front().buffer->dmabuf.handle()->data[0]);
          if (!dma_buf_id) {
              ALOGE("Failed to get dmabuf id");
-@@ -536,6 +664,7 @@ void V4L2Decoder::flush() {
+@@ -536,6 +674,7 @@ void V4L2Decoder::flush() {
      ALOGV("%s()", __func__);
      ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
  
@@ -377,7 +403,7 @@ index 52b63b1..e139af0 100644
      if (mState == State::Idle) {
          ALOGV("Nothing need to flush, ignore.");
          return;
-@@ -556,6 +685,7 @@ void V4L2Decoder::flush() {
+@@ -556,6 +695,7 @@ void V4L2Decoder::flush() {
  
      // Streamoff both V4L2 queues to drop input and output buffers.
      const bool isOutputStreaming = mOutputQueue->isStreaming();
@@ -385,7 +411,7 @@ index 52b63b1..e139af0 100644
      mDevice->stopPolling();
      mOutputQueue->streamoff();
  
-@@ -762,6 +892,7 @@ bool V4L2Decoder::changeResolution() {
+@@ -762,6 +902,7 @@ bool V4L2Decoder::changeResolution() {
      mVideoFramePool.reset();
      // Use flexible pixel 420 format YCBCR_420_888 for 8-bit and P010 for 10-bit.
      const std::optional<struct v4l2_format> format = getFormatInfo();
@@ -465,7 +491,7 @@ index f8df182..d1586ab 100644
  
      return sDeviceInfosCache[type];
 diff --git a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
-index c825f74..8f8dd7a 100644
+index c825f74..522e706 100644
 --- a/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
 +++ b/v4l2/include/v4l2_codec2/v4l2/V4L2Decoder.h
 @@ -40,6 +40,7 @@ class V4L2Decoder : public VideoDecoder {
@@ -491,17 +517,15 @@ index c825f74..8f8dd7a 100644
  
      // Sets minimal resolution and allocates minimal amount of output buffers for
      // drain done signaling.
-@@ -84,6 +89,9 @@ private:
+@@ -84,6 +89,7 @@ private:
      bool startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memory memory);
  
      void pumpDecodeRequest();
-+    bool usesMmapInput() const {
-+        return mDeferInitialCapture && mCodec == VideoCodec::VP9 && !mIsSecure;
-+    }
++    bool usesMmapInput() const { return mDeferInitialCapture && !mIsSecure; }
  
      void serviceDeviceTask(bool event);
      bool dequeueResolutionChangeEvent();
-@@ -112,6 +120,9 @@ private:
+@@ -112,6 +118,9 @@ private:
  
      // Contains the initial EOS buffer, until DRC event is dequeued.
      sp<GraphicBuffer> mInitialEosBuffer;
