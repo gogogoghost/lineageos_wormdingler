@@ -70,7 +70,6 @@ service wormdingler-qrtr /vendor/bin/qrtr-ns -f 1
     user root
     group system
     disabled
-    oneshot
 
 service wormdingler-rmtfs /vendor/bin/rmtfs -r -s -o /data/vendor/rmtfs
     class core
@@ -85,6 +84,9 @@ service wormdingler-tqftp /vendor/bin/tqftpserv
     disabled
 
 on boot && property:ro.boot.wormdingler_crash_serial=1 && property:ro.build.type=userdebug
+    start wormdingler-crash-serial
+
+on boot && property:ro.boot.wormdingler_crash_serial=1 && property:ro.build.type=eng
     start wormdingler-crash-serial
 
 on property:sys.boot_completed=1

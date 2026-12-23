@@ -2,6 +2,7 @@
   "venus": {
     "url": "https://cos.googlesource.com/mirrors/cros/chromiumos/third_party/linux-firmware/+/a99d2c6595d3ce5cdb6f535a4a75b11af8dacaee/qcom/venus-5.4/venus.mbn?format=TEXT",
     "archive": "venus-00058-prod-4.b64",
+    "sha256": "3e5e8ce9efc780faa8e386a184de6951e48d2e3992a2371bd20eb37b5a9490ed",
     "destination": "firmware/qcom/venus-5.4/venus.mbn",
     "payload_sha256": "42b2409ceec61cbf73e61d37541ae307e986e8bb44f5043919dbecb3e59cceff",
     "previous_sha256": "db2a2efefa7149519b36f01be8a7c37bdf21efd2f06eff5028f80d4295aef7d9"
@@ -9,6 +10,7 @@
   "trogdor": {
     "url": "https://codeload.github.com/YAJATapps/android_vendor_google_trogdor/tar.gz/14de8d54f8c91c4831954a4a7816aeb64bd13ea1",
     "archive": "trogdor.tar.gz",
+    "sha256": "963cd14b8138e797471734f0b834ad34e1fd6007775c3a04386e79c7690bf8d7",
     "files": {
       "firmware/ath10k/WCN3990/hw1.0/board-2.bin": [
         "android_vendor_google_trogdor-14de8d54f8c91c4831954a4a7816aeb64bd13ea1/proprietary/vendor/firmware/ath10k/WCN3990/hw1.0/board-2.bin",

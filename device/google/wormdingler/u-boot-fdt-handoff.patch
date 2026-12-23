@@ -10,10 +10,24 @@ diff --git a/arch/arm/mach-snapdragon/of_fixup.c b/arch/arm/mach-snapdragon/of_f
  #include <linux/errno.h>
  #include <stdlib.h>
  #include <time.h>
-@@ -160,6 +162,36 @@
+@@ -160,6 +162,50 @@
  {
  	time_call(fixup_usb_nodes);
  	time_call(fixup_power_domains);
++}
++
++static bool is_valid_btaddr(const u8 *address)
++{
++	bool any_nonzero = false, any_nonff = false;
++	int i;
++
++	for (i = 0; i < ARP_HLEN; i++) {
++		if (address[i] != 0x00)
++			any_nonzero = true;
++		if (address[i] != 0xff)
++			any_nonff = true;
++	}
++	return any_nonzero && any_nonff;
 +}
 +
 +static void fixup_bluetooth_address(void *blob)
@@ -27,7 +41,7 @@ diff --git a/arch/arm/mach-snapdragon/of_fixup.c b/arch/arm/mach-snapdragon/of_f
 +		return;
 +
 +	address = fdt_getprop(blob, dst, "local-bd-address", &length);
-+	if (address && length == ARP_HLEN && is_valid_ethaddr(address))
++	if (address && length == ARP_HLEN && is_valid_btaddr(address))
 +		return;
 +
 +	if (!handoff || fdt_check_header(handoff))
@@ -36,7 +50,7 @@ diff --git a/arch/arm/mach-snapdragon/of_fixup.c b/arch/arm/mach-snapdragon/of_f
 +	if (src < 0)
 +		return;
 +	address = fdt_getprop(handoff, src, "local-bd-address", &length);
-+	if (!address || length != ARP_HLEN || !is_valid_ethaddr(address)) {
++	if (!address || length != ARP_HLEN || !is_valid_btaddr(address)) {
 +		log_warning("Bluetooth address is absent from the firmware device tree\n");
 +		return;
 +	}

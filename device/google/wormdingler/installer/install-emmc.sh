@@ -124,8 +124,9 @@ main() {
     [ -n "$target" ] && [ -b "$target" ] || fail 'The internal eMMC was not found.'
     [ "$(cat "$target_sys/queue/logical_block_size")" = 512 ] || fail 'eMMC sectors must be 512 bytes.'
     capacity=$(cat "$target_sys/size")
-    end=$(((capacity - alignment) / alignment * alignment))
-    [ "$((end - userdata))" -ge 8388608 ] || fail 'eMMC must have at least 4 GiB available for userdata.'
+    end=$(awk -v cap="$capacity" -v align="$alignment" 'BEGIN { printf "%.0f\n", int((cap - align) / align) * align }')
+    awk -v end="$end" -v userdata="$userdata" 'BEGIN { exit !(end - userdata >= 8388608) }' ||
+        fail 'eMMC must have at least 4 GiB available for userdata.'
 
     printf 'Running USB system: %s\nInternal target:    %s (%s MiB)\n' \
         "$source" "$target" "$((capacity / 2048))"

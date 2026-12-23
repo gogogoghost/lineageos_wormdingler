@@ -81,7 +81,7 @@ index fa71f2482..28b052d3b 100644
    - |
 diff --git a/Documentation/devicetree/bindings/media/qcom,sc7180-camss.yaml b/Documentation/devicetree/bindings/media/qcom,sc7180-camss.yaml
 new file mode 100644
-index 000000000..b9ed0c12c
+index 000000000..51408e5a3
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/qcom,sc7180-camss.yaml
 @@ -0,0 +1,341 @@
@@ -383,16 +383,16 @@ index 000000000..b9ed0c12c
 +                      "vfe_lite",
 +                      "vfe_lite_cphy_rx";
 +
-+        interrupts = <GIC_SPI 464 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 466 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 473 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 477 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 478 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 479 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 448 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 465 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 467 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 472 IRQ_TYPE_LEVEL_HIGH>;
++        interrupts = <GIC_SPI 464 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 466 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 473 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 477 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 478 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 479 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 448 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 465 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 467 IRQ_TYPE_EDGE_RISING>,
++                     <GIC_SPI 472 IRQ_TYPE_EDGE_RISING>;
 +
 +        interrupt-names = "csid0",
 +                          "csid1",
@@ -610,7 +610,7 @@ index 607830869..6e31cfbbc 100644
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sc7180.dtsi b/arch/arm64/boot/dts/qcom/sc7180.dtsi
-index a0df10a97..03b5b9e27 100644
+index a0df10a97..1b0bf1c00 100644
 --- a/arch/arm64/boot/dts/qcom/sc7180.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sc7180.dtsi
 @@ -5,6 +5,7 @@
@@ -636,7 +636,7 @@ index a0df10a97..03b5b9e27 100644
 +				pins = "gpio17", "gpio18";
 +				function = "cci_i2c";
 +				drive-strength = <2>;
-+				bias-pull-down;
++				bias-disable;
 +			};
 +
 +			cci1_default: cci1-default-state {
@@ -650,7 +650,7 @@ index a0df10a97..03b5b9e27 100644
 +				pins = "gpio19", "gpio20";
 +				function = "cci_i2c";
 +				drive-strength = <2>;
-+				bias-pull-down;
++				bias-disable;
 +			};
 +
  			qspi_clk: qspi-clk-state {
@@ -1001,7 +1001,7 @@ index 21a3f9b0a..beae133ed 100644
 +	platform_driver_unregister(&adreno_gmu_driver);
 +}
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index d1eaa849b..9bad5332b 100644
+index d1eaa849b..b02c3d172 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 @@ -10,6 +10,7 @@
@@ -1049,7 +1049,23 @@ index d1eaa849b..9bad5332b 100644
  
  	adreno_gpu->base.hw_apriv =
  		!!(config->info->quirks & ADRENO_QUIRK_HAS_HW_APRIV);
-@@ -2697,16 +2693,6 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2671,6 +2667,7 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+ 
+ 	ret = a6xx_set_supported_hw(&pdev->dev, config->info);
+ 	if (ret) {
++		of_node_put(node);
+ 		a6xx_llc_slices_destroy(a6xx_gpu);
+ 		kfree(a6xx_gpu);
+ 		return ERR_PTR(ret);
+@@ -2686,6 +2683,7 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+ 	else
+ 		ret = adreno_gpu_init(dev, pdev, adreno_gpu, &funcs, 1);
+ 	if (ret) {
++		of_node_put(node);
+ 		a6xx_destroy(&(a6xx_gpu->base.base));
+ 		return ERR_PTR(ret);
+ 	}
+@@ -2697,19 +2695,10 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	if (adreno_is_a618(adreno_gpu) || adreno_is_7c3(adreno_gpu))
  		priv->gpu_clamp_to_idle = true;
  
@@ -1066,7 +1082,19 @@ index d1eaa849b..9bad5332b 100644
  	if (adreno_is_a7xx(adreno_gpu)) {
  		ret = a7xx_cx_mem_init(a6xx_gpu);
  		if (ret) {
-@@ -2729,5 +2715,12 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
++			of_node_put(node);
+ 			a6xx_destroy(&(a6xx_gpu->base.base));
+ 			return ERR_PTR(ret);
+ 		}
+@@ -2722,6 +2711,7 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+ 
+ 	ret = a6xx_calc_ubwc_config(adreno_gpu);
+ 	if (ret) {
++		of_node_put(node);
+ 		a6xx_destroy(&(a6xx_gpu->base.base));
+ 		return ERR_PTR(ret);
+ 	}
+@@ -2729,5 +2719,12 @@ struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	/* Set up the preemption specific bits and pieces for each ringbuffer */
  	a6xx_preempt_init(gpu);
  
@@ -1164,7 +1192,7 @@ index 390fa6720..789aca968 100644
   * Common helper function to initialize the default address space for arm-smmu
   * attached targets
 diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
-index 50474c994..4a96e4dd4 100644
+index 50474c994..9176a02c7 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi_host.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
 @@ -129,7 +129,7 @@ struct msm_dsi_host {
@@ -1211,16 +1239,7 @@ index 50474c994..4a96e4dd4 100644
  		if (ret) {
  			pr_err("%s: Failed to set rate byte intf clk, %d\n",
  			       __func__, ret);
-@@ -549,8 +566,6 @@ int dsi_link_clk_enable_v2(struct msm_dsi_host *msm_host)
- 
- void dsi_link_clk_disable_6g(struct msm_dsi_host *msm_host)
- {
--	/* Drop the performance state vote */
--	dev_pm_opp_set_rate(&msm_host->pdev->dev, 0);
- 	clk_disable_unprepare(msm_host->esc_clk);
- 	clk_disable_unprepare(msm_host->pixel_clk);
- 	clk_disable_unprepare(msm_host->byte_intf_clk);
-@@ -1448,10 +1463,17 @@ static int dsi_cmd_dma_tx(struct msm_dsi_host *msm_host, int len)
+@@ -1448,10 +1465,17 @@ static int dsi_cmd_dma_tx(struct msm_dsi_host *msm_host, int len)
  		ret = wait_for_completion_timeout(&msm_host->dma_comp,
  					msecs_to_jiffies(200));
  		DBG("ret=%d", ret);
@@ -1240,7 +1259,7 @@ index 50474c994..4a96e4dd4 100644
  	} else {
  		ret = len;
  	}
-@@ -2460,9 +2482,7 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
+@@ -2460,9 +2484,7 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
  		goto unlock_ret;
  	}
  
@@ -1252,7 +1271,7 @@ index 50474c994..4a96e4dd4 100644
  	msm_dsi_sfpb_config(msm_host, true);
  
 diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
-index 94b32973c..b86578ef2 100644
+index 94b32973c..8c16319c0 100644
 --- a/drivers/gpu/drm/msm/msm_drv.c
 +++ b/drivers/gpu/drm/msm/msm_drv.c
 @@ -61,9 +61,12 @@ module_param(separate_gpu_kms, bool, 0400);
@@ -1270,7 +1289,7 @@ index 94b32973c..b86578ef2 100644
  }
  
  static int msm_drm_uninit(struct device *dev, const struct component_ops *gpu_ops)
-@@ -1006,7 +1009,7 @@ static const struct of_device_id msm_gpu_match[] = {
+@@ -1006,15 +1009,21 @@ static const struct of_device_id msm_gpu_match[] = {
  static int add_gpu_components(struct device *dev,
  			      struct component_match **matchptr)
  {
@@ -1279,15 +1298,17 @@ index 94b32973c..b86578ef2 100644
  
  	np = of_find_matching_node(NULL, msm_gpu_match);
  	if (!np)
-@@ -1015,6 +1018,12 @@ static int add_gpu_components(struct device *dev,
- 	if (of_device_is_available(np) && adreno_has_gpu(np))
+ 		return 0;
+ 
+-	if (of_device_is_available(np) && adreno_has_gpu(np))
++	if (of_device_is_available(np) && adreno_has_gpu(np)) {
  		drm_of_component_match_add(dev, matchptr, component_compare_of, np);
  
-+	gmu_np = of_parse_phandle(np, "qcom,gmu", 0);
-+	if (of_device_is_available(gmu_np))
-+		drm_of_component_match_add(dev, matchptr, component_compare_of, gmu_np);
-+
-+	of_node_put(gmu_np);
++		gmu_np = of_parse_phandle(np, "qcom,gmu", 0);
++		if (of_device_is_available(gmu_np))
++			drm_of_component_match_add(dev, matchptr, component_compare_of, gmu_np);
++		of_node_put(gmu_np);
++	}
 +
  	of_node_put(np);
  
@@ -1386,7 +1407,7 @@ index 6d847d593..6264ff274 100644
  
  #endif /* __MSM_DRV_H__ */
 diff --git a/drivers/i2c/busses/i2c-qcom-cci.c b/drivers/i2c/busses/i2c-qcom-cci.c
-index 9d83358f2..6b597e130 100644
+index 9d83358f2..6e081b684 100644
 --- a/drivers/i2c/busses/i2c-qcom-cci.c
 +++ b/drivers/i2c/busses/i2c-qcom-cci.c
 @@ -71,9 +71,6 @@
@@ -1494,12 +1515,12 @@ index 9d83358f2..6b597e130 100644
 -	ret = cci_init(cci);
 -	if (ret < 0)
 -		goto error;
-+		goto disable_clocks;
++		goto disable_irq;
  
  	pm_runtime_set_autosuspend_delay(dev, MSEC_PER_SEC);
 +	ret = devm_pm_runtime_set_active_enabled(dev);
 +	if (ret)
-+		goto disable_clocks;
++		goto disable_irq;
 +
  	pm_runtime_use_autosuspend(dev);
 -	pm_runtime_set_active(dev);
@@ -1516,28 +1537,44 @@ index 9d83358f2..6b597e130 100644
  
  	for (--i ; i >= 0; i--) {
  		if (cci->master[i].cci) {
-@@ -646,8 +622,6 @@ static int cci_probe(struct platform_device *pdev)
+@@ -646,7 +622,8 @@ static int cci_probe(struct platform_device *pdev)
  			of_node_put(cci->master[i].adap.dev.of_node);
  		}
  	}
 -error:
--	disable_irq(cci->irq);
++	pm_runtime_dont_use_autosuspend(dev);
++disable_irq:
+ 	disable_irq(cci->irq);
  disable_clocks:
  	cci_disable_clocks(cci);
+@@ -657,19 +634,19 @@ static int cci_probe(struct platform_device *pdev)
+ static void cci_remove(struct platform_device *pdev)
+ {
+ 	struct cci *cci = platform_get_drvdata(pdev);
+-	int i;
++	int ret, i;
  
-@@ -666,10 +640,6 @@ static void cci_remove(struct platform_device *pdev)
- 			cci_halt(cci, i);
++	ret = pm_runtime_resume_and_get(&pdev->dev);
+ 	for (i = 0; i < cci->data->num_masters; i++) {
+ 		if (cci->master[i].cci) {
+ 			i2c_del_adapter(&cci->master[i].adap);
+ 			of_node_put(cci->master[i].adap.dev.of_node);
+-			cci_halt(cci, i);
++			if (!ret)
++				cci_halt(cci, i);
  		}
  	}
 -
 -	disable_irq(cci->irq);
 -	pm_runtime_disable(&pdev->dev);
 -	pm_runtime_set_suspended(&pdev->dev);
++	if (!ret)
++		pm_runtime_put_sync(&pdev->dev);
  }
  
  static const struct cci_data cci_v1_data = {
 diff --git a/drivers/media/i2c/ov8856.c b/drivers/media/i2c/ov8856.c
-index dd01e1d51..5e6a41aa3 100644
+index dd01e1d51..4a5c83d67 100644
 --- a/drivers/media/i2c/ov8856.c
 +++ b/drivers/media/i2c/ov8856.c
 @@ -7,6 +7,7 @@
@@ -1577,12 +1614,12 @@ index dd01e1d51..5e6a41aa3 100644
  
 +	ret = v4l2_fwnode_device_parse(ov8856->dev, &props);
 +	if (ret)
-+		return ret;
++		goto err_ctrl_handler_free;
 +
 +	ret = v4l2_ctrl_new_fwnode_properties(ctrl_hdlr, &ov8856_ctrl_ops,
 +					      &props);
 +	if (ret)
-+		return ret;
++		goto err_ctrl_handler_free;
 +
  	ov8856->sd.ctrl_handler = ctrl_hdlr;
  
@@ -1610,7 +1647,7 @@ index dd01e1d51..5e6a41aa3 100644
 +				struct v4l2_subdev_state *state,
 +				struct v4l2_subdev_selection *sel)
 +{
-+	if (sel->which != V4L2_SUBDEV_FORMAT_ACTIVE)
++	if (sel->pad || sel->which != V4L2_SUBDEV_FORMAT_ACTIVE)
 +		return -EINVAL;
 +
 +	switch (sel->target) {
@@ -2208,7 +2245,7 @@ index 7506f5d0f..b98ba5520 100644
  
  #define IS_V1(core)	((core)->res->hfi_version == HFI_VERSION_1XX)
 diff --git a/drivers/media/platform/qcom/venus/vdec.c b/drivers/media/platform/qcom/venus/vdec.c
-index 27cb02442..6c1dd75f1 100644
+index 27cb02442..a7f8273b9 100644
 --- a/drivers/media/platform/qcom/venus/vdec.c
 +++ b/drivers/media/platform/qcom/venus/vdec.c
 @@ -4,10 +4,12 @@
@@ -2241,19 +2278,18 @@ index 27cb02442..6c1dd75f1 100644
  	int ret;
  
  	ret = v4l2_m2m_ioctl_try_decoder_cmd(file, fh, cmd);
-@@ -557,6 +562,11 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
- 
+@@ -558,6 +563,10 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
  	mutex_lock(&inst->lock);
  
-+	if (inst->drain_active) {
-+		ret = -EBUSY;
-+		goto unlock;
-+	}
-+
  	if (cmd->cmd == V4L2_DEC_CMD_STOP) {
++		if (inst->drain_active) {
++			ret = -EBUSY;
++			goto unlock;
++		}
  		/*
  		 * Implement V4L2_DEC_CMD_STOP by enqueue an empty buffer on
-@@ -573,17 +583,37 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
+ 		 * decoder input to signal EOS.
+@@ -573,17 +582,37 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
  		 * avoids misapplying this quirk and breaking VP9 decode on SC7280.
  		 */
  
@@ -2296,7 +2332,7 @@ index 27cb02442..6c1dd75f1 100644
  	} else if (cmd->cmd == V4L2_DEC_CMD_START &&
  		   inst->codec_state == VENUS_DEC_STATE_STOPPED) {
  		dst_vq = v4l2_m2m_get_vq(inst->fh.m2m_ctx,
-@@ -1187,6 +1217,7 @@ static int vdec_start_streaming(struct vb2_queue *q, unsigned int count)
+@@ -1187,6 +1216,7 @@ static int vdec_start_streaming(struct vb2_queue *q, unsigned int count)
  	int ret;
  
  	mutex_lock(&inst->lock);
@@ -2304,7 +2340,7 @@ index 27cb02442..6c1dd75f1 100644
  
  	if (q->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
  		ret = vdec_start_capture(inst);
-@@ -1235,6 +1266,8 @@ static int vdec_stop_capture(struct venus_inst *inst)
+@@ -1235,6 +1265,8 @@ static int vdec_stop_capture(struct venus_inst *inst)
  	switch (inst->codec_state) {
  	case VENUS_DEC_STATE_DECODING:
  		ret = hfi_session_flush(inst, HFI_FLUSH_ALL, true);
@@ -2313,7 +2349,7 @@ index 27cb02442..6c1dd75f1 100644
  		fallthrough;
  	case VENUS_DEC_STATE_DRAIN:
  		inst->codec_state = VENUS_DEC_STATE_STOPPED;
-@@ -1264,7 +1297,9 @@ static int vdec_stop_output(struct venus_inst *inst)
+@@ -1264,7 +1296,9 @@ static int vdec_stop_output(struct venus_inst *inst)
  	case VENUS_DEC_STATE_DRAIN:
  	case VENUS_DEC_STATE_STOPPED:
  	case VENUS_DEC_STATE_DRC:
@@ -2324,7 +2360,7 @@ index 27cb02442..6c1dd75f1 100644
  		inst->codec_state = VENUS_DEC_STATE_SEEK;
  		break;
  	case VENUS_DEC_STATE_INIT:
-@@ -1275,6 +1310,7 @@ static int vdec_stop_output(struct venus_inst *inst)
+@@ -1275,6 +1309,7 @@ static int vdec_stop_output(struct venus_inst *inst)
  		break;
  	}
  
@@ -2332,7 +2368,7 @@ index 27cb02442..6c1dd75f1 100644
  	return ret;
  }
  
-@@ -1379,6 +1415,7 @@ static void vdec_vb2_buf_queue(struct vb2_buffer *vb)
+@@ -1379,6 +1414,7 @@ static void vdec_vb2_buf_queue(struct vb2_buffer *vb)
  	vdec_pm_get_put(inst);
  
  	mutex_lock(&inst->lock);
@@ -2340,7 +2376,7 @@ index 27cb02442..6c1dd75f1 100644
  
  	if (inst->next_buf_last && V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
  	    inst->codec_state == VENUS_DEC_STATE_DRC) {
-@@ -1461,8 +1498,13 @@ static void vdec_buf_done(struct venus_inst *inst, unsigned int buf_type,
+@@ -1461,8 +1497,13 @@ static void vdec_buf_done(struct venus_inst *inst, unsigned int buf_type,
  	if (hfi_flags & HFI_BUFFERFLAG_READONLY)
  		venus_helper_acquire_buf_ref(vbuf);
  
@@ -2355,7 +2391,7 @@ index 27cb02442..6c1dd75f1 100644
  
  	if (hfi_flags & HFI_BUFFERFLAG_DROP_FRAME) {
  		state = VB2_BUF_STATE_ERROR;
-@@ -1762,6 +1804,9 @@ static int vdec_close(struct file *file)
+@@ -1762,6 +1803,9 @@ static int vdec_close(struct file *file)
  	cancel_work_sync(&inst->delayed_process_work);
  	venus_close_common(inst, file);
  	ida_destroy(&inst->dpb_ids);
@@ -2366,7 +2402,7 @@ index 27cb02442..6c1dd75f1 100644
  
  	kfree(inst);
 diff --git a/drivers/mmc/host/cqhci-core.c b/drivers/mmc/host/cqhci-core.c
-index 178277d90..7c048595e 100644
+index 178277d90..5a1cfadde 100644
 --- a/drivers/mmc/host/cqhci-core.c
 +++ b/drivers/mmc/host/cqhci-core.c
 @@ -8,6 +8,8 @@
@@ -2378,16 +2414,7 @@ index 178277d90..7c048595e 100644
  #include <linux/slab.h>
  #include <linux/scatterlist.h>
  #include <linux/platform_device.h>
-@@ -23,6 +25,8 @@
- #define DCMD_SLOT 31
- #define NUM_SLOTS 32
- 
-+#define WORMDINGLER_BOOT_READ_SECONDS 30
-+
- struct cqhci_slot {
- 	struct mmc_request *mrq;
- 	unsigned int flags;
-@@ -31,6 +35,10 @@ struct cqhci_slot {
+@@ -31,6 +33,10 @@ struct cqhci_slot {
  #define CQHCI_HOST_CRC		BIT(2)
  #define CQHCI_HOST_TIMEOUT	BIT(3)
  #define CQHCI_HOST_OTHER	BIT(4)
@@ -2398,7 +2425,7 @@ index 178277d90..7c048595e 100644
  };
  
  static bool cqhci_halted(struct cqhci_host *cq_host)
-@@ -502,6 +510,54 @@ void cqhci_set_tran_desc(u8 *desc, dma_addr_t addr, int len, bool end,
+@@ -502,6 +508,59 @@ void cqhci_set_tran_desc(u8 *desc, dma_addr_t addr, int len, bool end,
  }
  EXPORT_SYMBOL(cqhci_set_tran_desc);
  
@@ -2412,8 +2439,7 @@ index 178277d90..7c048595e 100644
 +				      struct cqhci_host *cq_host)
 +{
 +	if (!cqhci_wormdingler_card(cq_host->mmc->card) ||
-+	    !(mrq->data->flags & MMC_DATA_READ) ||
-+	    ktime_get_boottime_seconds() >= WORMDINGLER_BOOT_READ_SECONDS)
++	    !(mrq->data->flags & MMC_DATA_READ))
 +		return false;
 +#ifdef CONFIG_MMC_CRYPTO
 +	if (mrq->crypto_ctx)
@@ -2442,8 +2468,14 @@ index 178277d90..7c048595e 100644
 +	for (offset = 0; offset < length; offset += SZ_64K) {
 +		size_t len = min_t(size_t, length - offset, SZ_64K);
 +
-+		cqhci_set_tran_desc(desc, slot->boot_read_dma + offset, len,
-+				   offset + len == length, cq_host->dma64);
++		if (cq_host->ops->set_tran_desc)
++			cq_host->ops->set_tran_desc(cq_host, &desc,
++						    slot->boot_read_dma + offset,
++						    len, offset + len == length,
++						    cq_host->dma64);
++		else
++			cqhci_set_tran_desc(desc, slot->boot_read_dma + offset, len,
++					    offset + len == length, cq_host->dma64);
 +		desc += cq_host->trans_desc_len;
 +	}
 +	slot->boot_read_length = length;
@@ -2453,7 +2485,7 @@ index 178277d90..7c048595e 100644
  static int cqhci_prep_tran_desc(struct mmc_request *mrq,
  			       struct cqhci_host *cq_host, int tag)
  {
-@@ -513,6 +569,10 @@ static int cqhci_prep_tran_desc(struct mmc_request *mrq,
+@@ -513,6 +572,10 @@ static int cqhci_prep_tran_desc(struct mmc_request *mrq,
  	u8 *desc;
  	struct scatterlist *sg;
  
@@ -2464,7 +2496,7 @@ index 178277d90..7c048595e 100644
  	sg_count = cqhci_dma_map(mrq->host, mrq);
  	if (sg_count < 0) {
  		pr_err("%s: %s: unable to map sg lists, %d\n",
-@@ -583,14 +643,23 @@ static void cqhci_prep_dcmd_desc(struct mmc_host *mmc,
+@@ -583,14 +646,23 @@ static void cqhci_prep_dcmd_desc(struct mmc_host *mmc,
  
  }
  
@@ -2493,7 +2525,7 @@ index 178277d90..7c048595e 100644
  	}
  }
  
-@@ -599,6 +668,25 @@ static inline int cqhci_tag(struct mmc_request *mrq)
+@@ -599,6 +671,25 @@ static inline int cqhci_tag(struct mmc_request *mrq)
  	return mrq->cmd ? DCMD_SLOT : mrq->tag;
  }
  
@@ -2519,7 +2551,7 @@ index 178277d90..7c048595e 100644
  static int cqhci_request(struct mmc_host *mmc, struct mmc_request *mrq)
  {
  	int err = 0;
-@@ -1176,6 +1264,41 @@ static unsigned int cqhci_ver_minor(struct cqhci_host *cq_host)
+@@ -1176,6 +1267,41 @@ static unsigned int cqhci_ver_minor(struct cqhci_host *cq_host)
  	return CQHCI_VER_MINOR1(ver) * 10 + CQHCI_VER_MINOR2(ver);
  }
  
@@ -2535,7 +2567,7 @@ index 178277d90..7c048595e 100644
 +	    !of_device_is_compatible(dev->of_node, "qcom,sc7180-sdhci"))
 +		return 0;
 +
-+	/* Early eMMC reads on this board can return corrupt streaming DMA data. */
++	/* eMMC reads on this board can return corrupt streaming DMA data. */
 +	length = (size_t)min(mmc->max_blk_count, mmc->max_req_size / 512) * 512;
 +	if (!length || DIV_ROUND_UP(length, SZ_64K) > mmc->max_segs)
 +		return -EINVAL;
@@ -2553,15 +2585,15 @@ index 178277d90..7c048595e 100644
 +		slot->boot_read_capacity = length;
 +	}
 +
-+	dev_info(dev, "CQE coherent boot reads: %u data slots, %zu KiB each for %u seconds\n",
-+		 mmc->cqe_qdepth, length / SZ_1K, WORMDINGLER_BOOT_READ_SECONDS);
++	dev_info(dev, "CQE coherent reads: %u data slots, %zu KiB each\n",
++		 mmc->cqe_qdepth, length / SZ_1K);
 +	return 0;
 +}
 +
  int cqhci_init(struct cqhci_host *cq_host, struct mmc_host *mmc,
  	      bool dma64)
  {
-@@ -1208,6 +1331,10 @@ int cqhci_init(struct cqhci_host *cq_host, struct mmc_host *mmc,
+@@ -1208,6 +1334,10 @@ int cqhci_init(struct cqhci_host *cq_host, struct mmc_host *mmc,
  		goto out_err;
  	}
  

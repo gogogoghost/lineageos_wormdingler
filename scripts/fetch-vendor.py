@@ -7,6 +7,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -22,16 +23,37 @@ def verify(data, expected, name):
     return data
 
 
+def write_atomic(path, data):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp_path = Path(temp.name)
+        try:
+            temp.write(data)
+            temp.flush()
+            os.fsync(temp.fileno())
+        except BaseException:
+            temp_path.unlink(missing_ok=True)
+            raise
+    os.chmod(temp_path, 0o644)
+    os.replace(temp_path, path)
+
+
 def download(entry, cache):
     archive = cache / entry["archive"]
     if not archive.is_file():
-        with NamedTemporaryFile(dir=cache) as partial:
-            subprocess.run(["curl", "-fLsS", "--retry", "3", "--output", partial.name,
+        with NamedTemporaryFile(dir=cache, delete=False) as partial:
+            partial_path = Path(partial.name)
+        try:
+            subprocess.run(["curl", "-fLsS", "--connect-timeout", "30", "--max-time", "600",
+                            "--retry", "3", "--output", str(partial_path),
                             entry["url"]], check=True)
-            data = partial.read()
+            data = partial_path.read_bytes()
             if "sha256" in entry:
                 verify(data, entry["sha256"], entry["archive"])
-            archive.write_bytes(data)
+            os.chmod(partial_path, 0o644)
+            os.replace(partial_path, archive)
+        except BaseException:
+            partial_path.unlink(missing_ok=True)
+            raise
     if "sha256" in entry:
         verify(archive.read_bytes(), entry["sha256"], entry["archive"])
     return archive
@@ -77,7 +99,7 @@ def main():
                 continue
             if relative != venus["destination"] or hashlib.sha256(current).hexdigest() != venus["previous_sha256"]:
                 raise ValueError(f"Existing dependency differs from the pinned file: {target}")
-        target.write_bytes(data)
+        write_atomic(target, data)
     print(f"Verified {len(payloads)} pinned vendor files in {vendor}")
 
 

@@ -112,6 +112,8 @@ futility vbutil_kernel --pack vmlinuz.kpart \
     --version 1 --arch aarch64 \
     --config kernel-cmdline.txt \
     --bootloader bootloader.bin --vmlinuz kernel.itb
+verify_key=$keys/kernel_subkey.vbpubk
+[ -r "$verify_key" ] || verify_key=$devkeys/kernel_subkey.vbpubk
 futility vbutil_kernel --verify vmlinuz.kpart \
-    --signpubkey "$devkeys/kernel_subkey.vbpubk"
+    --signpubkey "$verify_key"
 ln -T -- vmlinuz.kpart "$output"

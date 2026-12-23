@@ -4,7 +4,7 @@ system                        /system     erofs ro                              
 system_ext                    /system_ext erofs ro                                             wait,logical,first_stage_mount
 product                       /product    erofs ro                                             wait,logical,first_stage_mount
 vendor                        /vendor     erofs ro                                             wait,logical,first_stage_mount
-/dev/block/by-name/metadata   /metadata   ext4  noatime,nosuid,nodev                             wait,first_stage_mount,check
-/dev/block/by-name/userdata   /data       f2fs  noatime,nosuid,nodev,discard,reserve_root=32768  wait,check,formattable,latemount,quota,fileencryption=aes-256-xts:aes-256-cts:v2,keydirectory=/metadata/vold/metadata_encryption
+/dev/block/by-name/metadata   /metadata   ext4  noatime,nosuid,nodev,data=journal,commit=1       wait,first_stage_mount,check
+/dev/block/by-name/userdata   /data       f2fs  noatime,nosuid,nodev,nodiscard,reserve_root=32768  wait,check,formattable,latemount,quota,checkpoint=fs,fileencryption=aes-256-xts:aes-256-cts:v2,keydirectory=/metadata/vold/metadata_encryption
 /dev/block/by-name/misc       /misc       emmc  defaults                                       defaults
 /dev/block/zram0              none        swap  defaults                                       zramsize=50%

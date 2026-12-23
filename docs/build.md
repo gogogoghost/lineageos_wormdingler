@@ -57,13 +57,19 @@ U-Boot 默认在临时工作树从 `v2025.01` 应用仓库里的补丁和 `u-boo
 
 如果使用了自定义 `OUT_DIR`，单独重新封装时同时设置 `ANDROID_PRODUCT_OUT` 和 `ANDROID_HOST_OUT`。用另一套 Android 签名密钥构建的系统应选择全新安装路径。同一套密钥、分区布局和数据加密配置是保留数据升级的前提。
 
-封装开始时会运行 `scripts/validate-target-files.py`。它逐项比较目标文件 ZIP 和同一次构建的产品目录，覆盖内核、DTB、内核模块、Audio APEX、Venus 固件、图形驱动、Codec2 库和 SELinux 策略。内核模块同时核对完整文件名单和每个文件的哈希。仅重新签名时也需要保留对应的产品目录。打包时会从最终 vendor EROFS 读取实际 SELinux 标签，反编译 `precompiled_sepolicy` 核对热区标签和 HAL 读取权限，并核对 system、system_ext 和 product 的策略摘要。
+封装开始时会运行 `scripts/validate-target-files.py`。它逐项比较目标文件 ZIP 和同一次构建的产品目录，覆盖内核、DTB、内核模块、Audio APEX、Venus 固件（并核对 `vendor/dependencies.json` 的固定 SHA-256）、图形驱动、Codec2 库、必需的 vendor/system HAL 与工具二进制，以及 SELinux 策略与 Codec2 扩展 seccomp 策略。内核模块同时核对完整文件名单和每个文件的哈希。仅重新签名时也需要保留对应的产品目录。随后 `pack-usb-image.py` 从最终 vendor EROFS 读取实际 SELinux 标签，反编译 `precompiled_sepolicy` 核对热区标签和 HAL 读取权限，并核对 system、system_ext 和 product 的策略摘要。
 
 目标文件中的 `BOOT/cmdline` 和封装前最终 `boot.img` 头部都要与 `kernel-cmdline.txt` 一致。Linux 发布配置使用 `loglevel=4`，保留串口错误和内核环形缓冲区。出现参数不一致时重新生成 `target-files-package`，以便用同一构建重新签名。
 
 扬声器连续输出需要同一构建的 Audio APEX、vendor/build.prop 和 vendor_property_contexts。封装会解开最终 vendor 分区里的 Audio APEX，检查服务二进制是否包含对应实现。修改 PRODUCT_PACKAGES、PRODUCT_COPY_FILES、设备端程序或 SELinux 配置后，重新运行 target-files-package。
 
-音频的三处源码一起验收。`patches/external-tinyalsa_new.patch` 按 ALSA 协商的周期和缓冲区大小分配 PCM 映射，`patches/hardware-interfaces.patch` 保留扬声器连续输出，`device.mk` 选择 speaker device 1 和两个 period。
+音频的四处源码一起验收。`patches/external-tinyalsa_new.patch` 按 ALSA 协商的周期和缓冲区大小分配 PCM 映射，`patches/hardware-interfaces.patch` 保留扬声器连续输出，`patches/kernel-google-wormdingler.patch` 中的 `sound/soc/qcom/lpass-cpu.c`、`lpass-platform.c` 与 `lpass.h` 修复 LPASS 音频传输，`device.mk` 选择 speaker device 1 和两个 period。
+
+当前内核补丁保留以下针对 SKU 1024 实机问题的硬件规避：
+
+- `drivers/mmc/host/cqhci-core.c`：对 `MMC128` eMMC 的 CQE 读操作全程使用一致 DMA 缓冲（不再在启动 30 秒后关闭），避免运行期 streaming DMA 读损坏导致 EROFS/F2FS 异常。
+- `drivers/platform/chrome/cros_ec.c`：设置 `EC_HOST_SLEEP_TIMEOUT_INFINITE`，避免 EC 在休眠时误报 host sleep timeout。
+- `drivers/clk/qcom/gcc-sc7180.c`：为 `gcc_camera_hf_axi_clk` 设置 `BRANCH_HALT_SKIP`，保证相机时钟探测可用。
 
 SC7180 Venus 固件固定为 `VIDEO.VE.5.4-00058-PROD-4`。准备脚本按固定版本准备固件，打包时核对镜像内固件的 SHA-256。arm64 的 libc `poll()` 使用 `ppoll(2)`，封装检查基础 seccomp 策略中的 `ppoll` 条目。发布前用至少十秒的样本验证 H.264、HEVC、VP8 和 VP9 的 Surface 硬解。按时间戳将硬解画面的 YUV 采样值与软件解码参考对照，并检查连续播放、跳转、帧数和内核报错。
 

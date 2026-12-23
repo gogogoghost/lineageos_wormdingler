@@ -98,7 +98,8 @@ static int sysfs_write_val(const std::string& f, const std::string& fmt, const T
     FilePtr fp = {fopen(f.c_str(), "r+"), fclose};
     if (nullptr == fp) return -errno;
 
-    fprintf(fp.get(), fmt.c_str(), value);
+    if (fprintf(fp.get(), fmt.c_str(), value) < 0) return -EIO;
+    if (fflush(fp.get()) != 0) return -errno;
 
     return 0;
 }
@@ -178,7 +179,9 @@ static int get_sampling_frequency_available(const std::string& device_dir,
             filename += ent->d_name;
             ret = sysfs_read_str(filename, &line);
             if (ret < 0) return ret;
-            char* pch = strtok_r(const_cast<char*>(line.c_str()), " ,", &rest);
+            std::vector<char> buf(line.begin(), line.end());
+            buf.push_back('\0');
+            char* pch = strtok_r(buf.data(), " ,", &rest);
             while (pch != nullptr) {
                 sfa->push_back(atof(pch));
                 pch = strtok_r(nullptr, " ,", &rest);
@@ -206,11 +209,18 @@ static int get_sensor_range(const std::string& device_dir, float* resolution, in
 
             ret = sysfs_read_str(filename, &line);
             if (ret < 0) return ret;
-            char* pch = strtok_r(const_cast<char*>(line.c_str()), " ", &rest);
+            std::vector<char> buf(line.begin(), line.end());
+            buf.push_back('\0');
+            char* pch = strtok_r(buf.data(), " ", &rest);
             std::vector<std::string> range_avail;
             while (pch != nullptr) {
                 range_avail.push_back(pch);
                 pch = strtok_r(nullptr, " ", &rest);
+            }
+            if (range_avail.size() < 3) {
+                ALOGW("Unexpected %s format in %s: '%s'", IIO_RANGE_AVAIL_FILENAME,
+                      filename.c_str(), line.c_str());
+                return -EINVAL;
             }
             *resolution = atof(range_avail[1].c_str());
             *max_range = atoll(range_avail[2].c_str());
@@ -316,9 +326,9 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
         std::sort(iio_dev_data.sampling_freq_avl.begin(), iio_dev_data.sampling_freq_avl.end());
         err = get_sensor_scale(iio_dev_data.sysfspath, &iio_dev_data.scale);
         if (err || iio_dev_data.scale == 0.0f) {
-            ALOGW("get_sensor_scale for %s returned %d (scale=%f), using default",
+            ALOGE("get_sensor_scale for %s returned %d (scale=%f), skipping device",
                   path_device.c_str(), err, iio_dev_data.scale);
-            iio_dev_data.scale = 0.0011971f;
+            continue;
         }
         err = get_sensor_range(iio_dev_data.sysfspath, &iio_dev_data.resolution,
                                &iio_dev_data.max_range);
@@ -327,7 +337,10 @@ int load_iio_devices(std::string iio_dir, std::vector<iio_device_data>* iio_data
             iio_dev_data.max_range = 32768;
         }
 
-        sscanf(ent->d_name + iio_base_len, "%hhu", &iio_dev_data.iio_dev_num);
+        if (sscanf(ent->d_name + iio_base_len, "%u", &iio_dev_data.iio_dev_num) != 1) {
+            ALOGE("Unable to parse IIO device number from %s", ent->d_name);
+            continue;
+        }
 
         iio_data->push_back(iio_dev_data);
     }
@@ -360,7 +373,7 @@ static int get_scan_type(const std::string& device_dir, struct iio_info_channel*
             if (fp == nullptr) continue;
             const int ret = fscanf(fp.get(), "%ce:%c%hhu/%u>>%hhu", &endianchar, &signchar,
                                    &chanInfo->bits_used, &storage_bits, &chanInfo->shift);
-            if (ret < 0) continue;
+            if (ret != 5) return -EIO;
             chanInfo->big_endian = (endianchar == 'b');
             chanInfo->sign = (signchar == 's');
             chanInfo->storage_bytes = (storage_bits >> 3);
@@ -394,8 +407,8 @@ int scan_elements(const std::string& device_dir, struct iio_device_data* iio_dat
                 ret = sysfs_read_uint8(filename, &temp);
                 if ((ret == 0) && (temp == 1)) {
                     iio_info_channel chan_info;
-                    chan_info.name = strndup(ent->d_name,
-                                             strlen(ent->d_name) - strlen(IIO_SCAN_ELEMENTS_EN));
+                    chan_info.name.assign(ent->d_name,
+                                          strlen(ent->d_name) - strlen(IIO_SCAN_ELEMENTS_EN));
                     filename = scan_dir;
                     filename += "/";
                     filename += chan_info.name;
@@ -416,7 +429,7 @@ int scan_elements(const std::string& device_dir, struct iio_device_data* iio_dat
                 } else {
                     ALOGE("Not able to successfully enable channel %s for sensor %s error %d",
                           ent->d_name, device_dir.c_str(), ret);
-                    return ret;
+                    return ret ? ret : -EIO;
                 }
             } else {
                 ALOGE("Enabling scan channel %s for sensor %s returned error %d", ent->d_name,

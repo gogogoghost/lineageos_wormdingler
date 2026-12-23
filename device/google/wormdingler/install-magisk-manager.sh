@@ -8,7 +8,7 @@ package=com.topjohnwu.magisk
 
 [ ! -f "$marker" ] || exit 0
 
-case "$(cmd package path --user 0 "$package")" in
+case "$(cmd package path --user 0 "$package" 2>/dev/null || true)" in
     package:/data/app/*)
         touch "$marker"
         exit 0

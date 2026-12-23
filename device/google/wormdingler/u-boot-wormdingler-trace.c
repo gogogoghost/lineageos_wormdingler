@@ -46,6 +46,8 @@ static int do_wormdingler_trace(struct cmd_tbl *cmdtp, int flag, int argc,
 	header = snprintf(trace, TRACE_BYTES, "WORMDINGLER U-BOOT TRACE v1\n"
 			  "checkpoint=%.64s time_ms=%lu console_overflow=%u\n\n",
 			  argv[1], get_timer(0), !!(gd->flags & GD_FLG_RECORD_OVF));
+	if (header < 0 || header >= TRACE_BYTES - 1)
+		header = TRACE_BYTES - 1;
 	recorded = gd->console_out;
 	membuff_get(&recorded, trace + header, TRACE_BYTES - header - 1);
 	written = blk_dwrite(emmc, misc.start + misc.size - sectors, sectors, trace);

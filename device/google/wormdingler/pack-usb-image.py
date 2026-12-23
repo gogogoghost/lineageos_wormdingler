@@ -334,11 +334,14 @@ def pack(product, destination):
             u_boot_config, kernel)
         android_boot = work / "android_boot.img"
         android_boot_size = 64 * MIB
+        boot_size = (product / "boot.img").stat().st_size
+        if boot_size > android_boot_size:
+            raise ValueError(
+                f"The Android second-stage boot image ({boot_size} bytes) exceeds android_boot ({android_boot_size} bytes)"
+            )
         with android_boot.open("wb") as target, (product / "boot.img").open("rb") as source:
             shutil.copyfileobj(source, target)
             target.truncate(android_boot_size)
-        if (product / "boot.img").stat().st_size > android_boot_size:
-            raise ValueError("The Android second-stage boot image exceeds the android_boot partition")
         print("Packed U-Boot first stage and a fixed-size Android second-stage boot image",
               flush=True)
 

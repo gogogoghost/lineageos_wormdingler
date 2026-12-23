@@ -46,24 +46,24 @@ struct sensors_supported_hal {
 
 struct iio_info_channel {
     std::string name;
-    uint8_t index;
-    uint8_t storage_bytes;
-    uint8_t bits_used;
-    uint8_t shift;
-    bool big_endian;
-    bool sign;
+    uint8_t index = 0;
+    uint8_t storage_bytes = 0;
+    uint8_t bits_used = 0;
+    uint8_t shift = 0;
+    bool big_endian = false;
+    bool sign = false;
 };
 
 struct iio_device_data {
     std::string name;
     std::string sysfspath;
-    float resolution;
-    float scale;
-    SensorType type;
+    float resolution = 1.0f;
+    float scale = 0.0f;
+    SensorType type = SensorType::ADDITIONAL_INFO;
     std::vector<iio_info_channel> channelInfo;
     std::vector<double> sampling_freq_avl;
-    uint8_t iio_dev_num;
-    int64_t max_range;
+    unsigned int iio_dev_num = 0;
+    int64_t max_range = 0;
 };
 
 using DeviceFilterFunction = std::function<bool(iio_device_data*)>;

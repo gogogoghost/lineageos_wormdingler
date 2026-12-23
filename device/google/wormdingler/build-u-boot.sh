@@ -11,7 +11,7 @@ elif [[ -e "$project_root/lineage/u-boot/.git" ]]; then
 else
     source_dir=$project_root/u-boot
 fi
-build_dir=${WORMDINGLER_UBOOT_BUILD:-$source_dir/build/wormdingler}
+build_dir=${WORMDINGLER_UBOOT_BUILD:-$project_root/out/u-boot-wormdingler}
 version=${WORMDINGLER_UBOOT_VERSION:-v2025.01}
 repository=$source_dir
 isolated_tree=
@@ -32,7 +32,7 @@ cleanup() {
         if [[ -e "$isolated_tree/source/.git" ]]; then
             git -C "$repository" worktree remove --force "$isolated_tree/source"
         fi
-        rmdir -- "$isolated_tree"
+        rm -rf -- "$isolated_tree"
     fi
     if [[ -n "$tool_dir" ]]; then
         rm -rf -- "$tool_dir"
@@ -52,10 +52,10 @@ if ! git -C "$source_dir" apply --reverse --check \
     --include=drivers/clk/qcom/clock-sc7180.c "$clock_patch" 2>/dev/null; then
     git -C "$source_dir" apply --whitespace=nowarn "$clock_patch"
 fi
-if ! grep -q 'board-provided scratch address' "$source_dir/boot/image-android.c"; then
+if ! git -C "$source_dir" apply --reverse --check "$android_load_patch" 2>/dev/null; then
     git -C "$source_dir" apply --whitespace=nowarn "$android_load_patch"
 fi
-if ! grep -q 'abootimg_get_size' "$source_dir/cmd/abootimg.c"; then
+if ! git -C "$source_dir" apply --reverse --check "$android_size_patch" 2>/dev/null; then
     git -C "$source_dir" apply --whitespace=nowarn "$android_size_patch"
 fi
 if ! git -C "$source_dir" apply --reverse --check "$time_env_patch"; then

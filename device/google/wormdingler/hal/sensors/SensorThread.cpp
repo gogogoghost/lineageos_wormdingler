@@ -46,7 +46,9 @@ bool SensorThread::isStopped() const {
 }
 
 void SensorThread::join() {
-    mThread.join();
+    if (mThread.joinable()) {
+        mThread.join();
+    }
 }
 
 void SensorThread::notifyAll() {

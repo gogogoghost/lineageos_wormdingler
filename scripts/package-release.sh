@@ -51,9 +51,24 @@ for tool in sign_target_files_apks build_super_image avbtool unpack_bootimg lpdu
 done
 test -s "$ANDROID_PRODUCT_OUT/userdata.img"
 test -s "$apk"
+test -s "$port/patches/series.tsv"
+python3 - "$apk" "$port/vendor/dependencies.json" <<'PY'
+import hashlib, json, pathlib, sys
+apk, manifest = pathlib.Path(sys.argv[1]), json.loads(pathlib.Path(sys.argv[2]).read_text())
+expected = manifest["magisk"]["sha256"]
+actual = hashlib.sha256(apk.read_bytes()).hexdigest()
+if actual != expected:
+    raise SystemExit(f"Magisk APK SHA-256 mismatch: {actual} != {expected}")
+PY
+host_arch=$(uname -m)
+case "$host_arch" in
+    x86_64) magiskboot_arch=x86_64 ;;
+    aarch64|arm64) magiskboot_arch=arm64-v8a ;;
+    *) printf 'Unsupported host architecture for magiskboot: %s\n' "$host_arch" >&2; exit 1 ;;
+esac
 python3 "$port/scripts/validate-target-files.py" "$unsigned" --product-out "$ANDROID_PRODUCT_OUT"
 stage=$(mktemp -d -- "$output/.wormdingler-release.XXXXXX")
-trap 'rm -r -- "$stage"' EXIT
+trap 'rm -rf -- "$stage"' EXIT
 export TMPDIR="$stage/tmp"
 mkdir -p -- "$TMPDIR" "$stage/input" "$stage/magisk"
 image="$stage/$name.img"
@@ -73,7 +88,7 @@ done
 for file in magisk magiskinit init-ld; do
     unzip -p "$apk" "lib/arm64-v8a/lib$file.so" > "$stage/magisk/$file"
 done
-unzip -p "$apk" lib/x86_64/libmagiskboot.so > "$stage/magisk/magiskboot"
+unzip -p "$apk" "lib/$magiskboot_arch/libmagiskboot.so" > "$stage/magisk/magiskboot"
 chmod 0755 "$stage/magisk/magiskboot"
 (
     cd -- "$stage/magisk"

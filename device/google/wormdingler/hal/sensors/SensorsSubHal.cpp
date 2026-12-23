@@ -56,11 +56,12 @@ static std::optional<std::vector<Sensor>> readSensorsConfigFromXml() {
         const auto sensor_config_file =
                 std::string(gSensorConfigLocationList[i]) + SENSOR_XML_CONFIG_FILE_NAME;
         auto sensorConfig = ::sensor::hal::configuration::V1_0::read(sensor_config_file.c_str());
-        if (sensorConfig) {
+        if (sensorConfig && sensorConfig->getFirstModules()) {
             auto modulesList = sensorConfig->getFirstModules()->get_module();
             for (auto module : modulesList) {
-                if (module.getHalName().compare(MODULE_NAME) == 0 ||
-                    module.getHalName().compare("android.hardware.sensors@2.1-Google-IIO-Subhal") == 0) {
+                if ((module.getHalName().compare(MODULE_NAME) == 0 ||
+                     module.getHalName().compare("android.hardware.sensors@2.1-Google-IIO-Subhal") == 0) &&
+                    module.getFirstSensors()) {
                     return module.getFirstSensors()->getSensor();
                 }
             }
@@ -214,7 +215,17 @@ Return<void> SensorsSubHal::debug(const hidl_handle& fd, const hidl_vec<hidl_str
         ALOGE("%s: missing fd for writing", __FUNCTION__);
         return Void();
     }
-    FILE* out = fdopen(dup(fd->data[0]), "w");
+    int dupFd = dup(fd->data[0]);
+    if (dupFd < 0) {
+        ALOGE("%s: dup failed: %s", __FUNCTION__, strerror(errno));
+        return Void();
+    }
+    FILE* out = fdopen(dupFd, "w");
+    if (!out) {
+        ALOGE("%s: fdopen failed: %s", __FUNCTION__, strerror(errno));
+        close(dupFd);
+        return Void();
+    }
 
     if (args.size() != 0) {
         fprintf(out,

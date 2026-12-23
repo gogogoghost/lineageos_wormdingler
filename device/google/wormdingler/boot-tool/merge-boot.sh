@@ -6,7 +6,6 @@ patched=${1:-}
 output=${2:-/data/local/tmp/wormdingler-android_boot-magisk.img}
 source=${3:-/dev/block/by-name/android_boot}
 tool=/system/bin/wormdingler-boot-tool
-work=/data/local/tmp/wormdingler-merge-$$
 apk=${WORMDINGLER_MAGISK_APK:-}
 
 usage() {
@@ -28,8 +27,9 @@ if [ ! -x "$tool" ]; then
     exit 1
 fi
 
-mkdir -p "$work"
-trap 'rm -rf "$work"' EXIT
+umask 077
+work=$(mktemp -d /data/local/tmp/wormdingler-merge.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
 
 source_magic=$(dd if="$source" bs=8 count=1 2>/dev/null || true)
 if [ "$source_magic" = ANDROID! ]; then
@@ -76,6 +76,14 @@ if ! "$tool" check-config "$source" "$signed"; then
     echo "Refusing to create KERN-A: the available Magisk signer dropped the ChromeOS vboot config." >&2
     echo "A vboot-aware signer is required before this output can be flashed." >&2
     exit 1
+fi
+if [ -b "$source" ]; then
+    source_bytes=$(blockdev --getsize64 "$source")
+    signed_bytes=$(stat -c %s "$signed")
+    if [ "$signed_bytes" -gt "$source_bytes" ]; then
+        echo "Refusing to create KERN-A: signed image ($signed_bytes bytes) exceeds $source ($source_bytes bytes)." >&2
+        exit 1
+    fi
 fi
 mv "$signed" "$output"
 chmod 0644 "$output"

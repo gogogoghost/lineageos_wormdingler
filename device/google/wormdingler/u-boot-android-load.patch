@@ -2,7 +2,7 @@ diff --git a/boot/image-android.c b/boot/image-android.c
 index 61ac312d..2e133e74 100644
 --- a/boot/image-android.c
 +++ b/boot/image-android.c
-@@ -17,6 +17,33 @@
+@@ -17,6 +17,37 @@
  #define ANDROID_IMAGE_DEFAULT_RAMDISK_ADDR	0x11000000
  
  static char andr_tmp_str[ANDR_BOOT_ARGS_SIZE + 1];
@@ -19,8 +19,10 @@ index 61ac312d..2e133e74 100644
 +
 +	while (*cmdline && out < end) {
 +		if (cmdline[0] == '%' && cmdline[1] == 'U') {
-+			if (end - out < 36)
-+				return cmdline;
++			if (end - out < 36) {
++				printf("Error: expanded boot_part_uuid exceeds buffer\n");
++				return NULL;
++			}
 +			memcpy(out, uuid, 36);
 +			out += 36;
 +			cmdline += 2;
@@ -28,8 +30,10 @@ index 61ac312d..2e133e74 100644
 +			*out++ = *cmdline++;
 +		}
 +	}
-+	if (*cmdline)
-+		return cmdline;
++	if (*cmdline) {
++		printf("Error: expanded android cmdline exceeds buffer\n");
++		return NULL;
++	}
 +	*out = '\0';
 +	return andr_cmdline_expanded;
 +}
@@ -62,11 +66,13 @@ index 61ac312d..2e133e74 100644
  	ulong comp;
  
  	if (!android_image_get_data(hdr, vendor_boot_img, &img_data))
-@@ -282,6 +321,7 @@ int android_image_get_kernel(const void *hdr,
+@@ -282,6 +321,9 @@ int android_image_get_kernel(const void *hdr,
  	andr_tmp_str[ANDR_BOOT_NAME_SIZE] = '\0';
  	if (strlen(andr_tmp_str))
  		printf("Android's image name: %s\n", andr_tmp_str);
 +	kcmdline = android_image_expand_uuid(img_data.kcmdline);
++	if (!kcmdline)
++		return -1;
  
  	printf("Kernel load addr 0x%08lx size %u KiB\n",
  	       kernel_addr, DIV_ROUND_UP(img_data.kernel_size, 1024));

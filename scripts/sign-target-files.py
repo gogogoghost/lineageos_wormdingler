@@ -16,8 +16,18 @@ PRESIGNED = {"PRESIGNED", "EXTERNAL"}
 
 
 def metadata(archive, name):
-    return [dict(field.split("=", 1) for field in shlex.split(line))
-            for line in archive.read(f"META/{name}.txt").decode().splitlines() if line]
+    entries = []
+    for line in archive.read(f"META/{name}.txt").decode().splitlines():
+        if not line:
+            continue
+        item = {}
+        for field in shlex.split(line):
+            if "=" not in field:
+                raise ValueError(f"Malformed META/{name}.txt field: {field!r}")
+            key, value = field.split("=", 1)
+            item[key] = value
+        entries.append(item)
+    return entries
 
 
 def key_name(path):
@@ -43,7 +53,11 @@ def gen_apk_key(base):
         subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", private,
                         "-outform", "DER", "-out", temp_path / "key.pk8"], check=True)
         (temp_path / "key.pk8").rename(pk8)
-        (temp_path / "cert.pem").rename(cert)
+        try:
+            (temp_path / "cert.pem").rename(cert)
+        except BaseException:
+            pk8.unlink(missing_ok=True)
+            raise
 
 
 def gen_apex_key(original, path):
@@ -52,7 +66,10 @@ def gen_apex_key(original, path):
     public = subprocess.check_output(["openssl", "pkey", "-in", original, "-pubout"])
     details = subprocess.check_output(["openssl", "pkey", "-pubin", "-text", "-noout"],
                                       input=public).decode()
-    bits = re.search(r"Public-Key: \((\d+) bit\)", details).group(1)
+    match = re.search(r"Public-Key: \((\d+) bit\)", details)
+    if match is None:
+        raise ValueError(f"Cannot determine RSA key size for {original}")
+    bits = match.group(1)
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         temporary_key = Path(temp) / "key.pem"
         subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",

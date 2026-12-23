@@ -1,8 +1,8 @@
 diff --git a/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt b/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
-index 0b721aa..1fa1813 100644
+index 0b721aa..3d61642 100644
 --- a/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
 +++ b/app/src/main/java/org/lineageos/setupwizard/FinishActivity.kt
-@@ -126,6 +126,12 @@ class FinishActivity : BaseSetupWizardActivity() {
+@@ -126,8 +126,17 @@ class FinishActivity : BaseSetupWizardActivity() {
  
      private fun applyHomeAffordance() {
          if (usesGestureNavigation()) {
@@ -14,7 +14,12 @@ index 0b721aa..1fa1813 100644
 +            }
              return
          }
++        swipeHintIcon.visibility = View.VISIBLE
++        swipeHintText.visibility = View.VISIBLE
++        findViewById<View>(R.id.finish_setup_button).visibility = View.GONE
          val hintResId =
+             if (SetupWizardUtils.hasLeanback(this)) {
+                 R.string.press_center_to_go_home
 diff --git a/app/src/main/res/layout/finish_activity.xml b/app/src/main/res/layout/finish_activity.xml
 index 648960e..96ba575 100644
 --- a/app/src/main/res/layout/finish_activity.xml

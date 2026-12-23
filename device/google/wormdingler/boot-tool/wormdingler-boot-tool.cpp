@@ -103,8 +103,13 @@ bool ReadFile(const std::string& path, std::vector<uint8_t>* data) {
     size_t offset = 0;
     while (offset < data->size()) {
         const ssize_t count = read(fd, data->data() + offset, data->size() - offset);
+        if (count < 0 && errno == EINTR) continue;
         if (count <= 0) {
-            std::perror(path.c_str());
+            if (count == 0) {
+                std::fprintf(stderr, "Short read of %s\n", path.c_str());
+            } else {
+                std::perror(path.c_str());
+            }
             close(fd);
             data->clear();
             return false;
@@ -141,12 +146,9 @@ bool ParseVboot(const std::vector<uint8_t>& image, VbootInfo* info) {
         return false;
     }
     const uint64_t key_size = ReadLe64(image.data() + kVbootKeyBlockSizeOffset);
-    if (key_size < kVbootMinimumHeader || key_size > image.size()) {
+    if (key_size < kVbootMinimumHeader || key_size > image.size() ||
+        kVbootMinimumHeader > image.size() - key_size) {
         std::fprintf(stderr, "Invalid ChromeOS key block size\n");
-        return false;
-    }
-    if (key_size + kVbootMinimumHeader > image.size()) {
-        std::fprintf(stderr, "ChromeOS preamble is outside the input\n");
         return false;
     }
     const uint8_t* preamble = image.data() + key_size;
@@ -155,9 +157,13 @@ bool ParseVboot(const std::vector<uint8_t>& image, VbootInfo* info) {
     const uint64_t body_load_address = ReadLe64(preamble + 48);
     const uint64_t bootloader_address = ReadLe64(preamble + 56);
     const uint64_t bootloader_size = ReadLe64(preamble + 64);
+    if (preamble_size < 116 || preamble_size > image.size() - key_size ||
+        body_size == 0 || bootloader_size == 0) {
+        std::fprintf(stderr, "Invalid ChromeOS body range\n");
+        return false;
+    }
     const uint64_t body_offset = key_size + preamble_size;
-    if (preamble_size < 116 || body_size == 0 || bootloader_size == 0 ||
-        body_offset > image.size() || body_size > image.size() - body_offset) {
+    if (body_size > image.size() - body_offset) {
         std::fprintf(stderr, "Invalid ChromeOS body range\n");
         return false;
     }
@@ -252,13 +258,21 @@ bool UpdateFitHash(void* fit, int image_node, const uint8_t* data, size_t length
         if (name == nullptr || std::strncmp(name, "hash", 4) != 0) {
             continue;
         }
+        int algo_len = 0;
+        const char* algo = static_cast<const char*>(fdt_getprop(fit, hash, "algo", &algo_len));
+        if (algo == nullptr || algo_len <= 0 || std::strcmp(algo, "crc32") != 0) {
+            std::fprintf(stderr, "Unsupported FIT hash algorithm in %s\n", name);
+            return false;
+        }
         uint8_t value[4];
         const uint32_t crc = Crc32(data, length);
         value[0] = static_cast<uint8_t>(crc >> 24);
         value[1] = static_cast<uint8_t>(crc >> 16);
         value[2] = static_cast<uint8_t>(crc >> 8);
         value[3] = static_cast<uint8_t>(crc);
-        return fdt_setprop(fit, hash, "value", value, sizeof(value)) == 0;
+        if (fdt_setprop(fit, hash, "value", value, sizeof(value)) != 0) {
+            return false;
+        }
     }
     return true;
 }
@@ -302,10 +316,19 @@ bool ReplaceFit(const std::vector<uint8_t>& kpart, const VbootInfo& info,
         return false;
     }
     const size_t old_total = old_fit.size();
-    const size_t extra = kernel.size() + ramdisk.size() + dtb.size();
     const size_t available = kpart.size() - info.body_offset;
-    const size_t capacity = std::min(available, std::max<size_t>(64 * 1024 * 1024,
-                                                                  old_total + extra + 1024 * 1024));
+    if (kernel.size() > available || ramdisk.size() > available - kernel.size() ||
+        dtb.size() > available - kernel.size() - ramdisk.size()) {
+        std::fprintf(stderr, "KERN-A does not have enough room for the rebuilt FIT\n");
+        return false;
+    }
+    const size_t extra = kernel.size() + ramdisk.size() + dtb.size();
+    constexpr size_t kSlack = 1024 * 1024;
+    const size_t desired = (old_total <= available && extra <= available - old_total &&
+                            kSlack <= available - old_total - extra)
+                                   ? old_total + extra + kSlack
+                                   : available;
+    const size_t capacity = std::min(available, std::max<size_t>(64 * 1024 * 1024, desired));
     if (capacity < old_total || capacity < extra) {
         std::fprintf(stderr, "KERN-A does not have enough room for the rebuilt FIT\n");
         return false;

@@ -218,8 +218,10 @@ int main(int argc, char** argv) {
         layout.misc <= layout.android_boot ||
         layout.metadata <= layout.misc || layout.super <= layout.metadata ||
         layout.userdata <= layout.super || layout.capacity <= layout.userdata ||
-        layout.capacity - layout.userdata < 2 * kAlignment || layout.misc % kAlignment ||
-        layout.metadata % kAlignment || layout.super % kAlignment || layout.userdata % kAlignment) {
+        layout.capacity - layout.userdata < 2 * kAlignment ||
+        layout.android_boot % kAlignment || layout.capacity % 4096 ||
+        layout.misc % kAlignment || layout.metadata % kAlignment ||
+        layout.super % kAlignment || layout.userdata % kAlignment) {
         errx(1, "Invalid partition layout");
     }
 

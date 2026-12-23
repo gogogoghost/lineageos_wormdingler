@@ -61,8 +61,6 @@ SensorBase::SensorBase(int32_t sensorHandle, ISensorsEventCallback* callback, Se
             ALOGE("unsupported sensor type %d", type);
             break;
     }
-
-    mSensorThread.start();
 }
 
 SensorBase::~SensorBase() {
@@ -78,22 +76,35 @@ OperationMode SensorBase::getOperationMode() const {
 }
 
 HWSensorBase::~HWSensorBase() {
-    close(mPollFdIio.fd);
+    {
+        std::unique_lock<std::mutex> lock(mSensorThread.lock());
+        mSensorThread.stop();
+        mSensorThread.notifyAll();
+    }
+    mSensorThread.join();
+    if (mPollFdIio.fd >= 0) {
+        close(mPollFdIio.fd);
+        mPollFdIio.fd = -1;
+    }
 }
 
 const SensorInfo& SensorBase::getSensorInfo() const {
     return mSensorInfo;
 }
 
-void HWSensorBase::batch(int32_t samplingPeriodNs) {
+void HWSensorBase::batch(int64_t samplingPeriodNs) {
+    std::unique_lock<std::mutex> lock(mSensorThread.lock());
+    if (samplingPeriodNs < 0) {
+        samplingPeriodNs = 0;
+    }
     if (mSensorInfo.minDelay > 0 && mSensorInfo.maxDelay > 0 && mSensorInfo.maxDelay >= mSensorInfo.minDelay) {
         samplingPeriodNs =
-                std::clamp(samplingPeriodNs, static_cast<int32_t>(mSensorInfo.minDelay * 1000),
-                           static_cast<int32_t>(mSensorInfo.maxDelay * 1000));
+                std::clamp(samplingPeriodNs, static_cast<int64_t>(mSensorInfo.minDelay) * 1000,
+                           static_cast<int64_t>(mSensorInfo.maxDelay) * 1000);
     }
     if (mSamplingPeriodNs != samplingPeriodNs) {
         mSamplingPeriodNs = samplingPeriodNs;
-        if (mIsEnabled) {
+        if (mIsEnabled && samplingPeriodNs > 0) {
             double sampling_frequency = static_cast<double>(ns_to_frequency(samplingPeriodNs));
             if (sampling_frequency < 20.0) {
                 sampling_frequency = 20.0;
@@ -192,9 +203,17 @@ void HWSensorBase::processScanData(uint8_t* data, Event* evt) {
         if (storageBytes > 1) {
             offset = (offset + storageBytes - 1) & ~(storageBytes - 1);
         }
+        if (mScanSize <= 0 || offset + storageBytes > static_cast<size_t>(mScanSize)) {
+            ALOGE("%s: scan buffer too small for channel %u (offset=%zu, size=%zu, scan=%zd)",
+                  mIioData.name.c_str(), mIioData.channelInfo[i].index, offset, storageBytes,
+                  mScanSize);
+            break;
+        }
         unsigned int chanIdx = mIioData.channelInfo[i].index;
 
-        if (chanIdx == mIioData.channelInfo.size() - 1) {
+        if ((mIioData.channelInfo[i].name == "in_timestamp" ||
+             mIioData.channelInfo[i].name == "timestamp") &&
+            storageBytes == sizeof(int64_t)) {
             int64_t ts = 0;
             memcpy(&ts, data + offset, sizeof(ts));
             evt->timestamp = ts;
@@ -229,7 +248,11 @@ void HWSensorBase::processScanData(uint8_t* data, Event* evt) {
 }
 
 void HWSensorBase::pollForEvents() {
-    int timeoutMs = mSamplingPeriodNs > 0 ? static_cast<int>(mSamplingPeriodNs / 1000000) : 40;
+    if (mPollFdIio.fd < 0 || mScanSize <= 0) {
+        return;
+    }
+    int64_t periodNs = mSamplingPeriodNs.load();
+    int timeoutMs = periodNs > 0 ? static_cast<int>(periodNs / 1000000) : 40;
     if (timeoutMs < 20) timeoutMs = 20;
     if (timeoutMs > 100) timeoutMs = 100;
     int err = poll(&mPollFdIio, 1, timeoutMs);
@@ -240,12 +263,17 @@ void HWSensorBase::pollForEvents() {
     if (mPollFdIio.revents & POLLIN) {
         std::vector<Event> events;
         while (true) {
-            int read_size = read(mPollFdIio.fd, &mSensorRawData[0], mScanSize);
+            ssize_t read_size = read(mPollFdIio.fd, mSensorRawData.data(), mScanSize);
             if (read_size <= 0) {
                 break;
             }
-            Event evt;
-            processScanData(&mSensorRawData[0], &evt);
+            if (read_size != mScanSize) {
+                ALOGW("%s: short IIO read (%zd < %zd bytes), dropping sample",
+                      mIioData.name.c_str(), read_size, mScanSize);
+                continue;
+            }
+            Event evt{};
+            processScanData(mSensorRawData.data(), &evt);
             events.push_back(evt);
             if (events.size() >= 32) {
                 break;
@@ -519,7 +547,9 @@ HWSensorBase* HWSensorBase::buildSensor(int32_t sensorHandle, ISensorsEventCallb
 HWSensorBase::HWSensorBase(int32_t sensorHandle, ISensorsEventCallback* callback,
                            const struct iio_device_data& data,
                            const std::optional<std::vector<Configuration>>& config)
-    : SensorBase(sensorHandle, callback, data.type) {
+    : SensorBase(sensorHandle, callback, data.type),
+      mScanSize(0),
+      mPollFdIio{.fd = -1, .events = 0, .revents = 0} {
     std::string buffer_path;
     mSensorInfo.flags |= SensorFlagBits::CONTINUOUS_MODE;
     mSensorInfo.name = data.name;
@@ -558,6 +588,7 @@ HWSensorBase::HWSensorBase(int32_t sensorHandle, ISensorsEventCallback* callback
     }
     mPollFdIio.events = POLLIN;
     mSensorRawData.resize(mScanSize);
+    mSensorThread.start();
 }
 
 }  // namespace implementation

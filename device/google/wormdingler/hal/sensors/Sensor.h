@@ -18,6 +18,7 @@
 
 #include <android/hardware/sensors/2.1/types.h>
 #include <poll.h>
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -50,11 +51,11 @@ namespace subhal {
 namespace implementation {
 
 static constexpr unsigned int frequency_to_us(unsigned int x) {
-    return (1E6 / x);
+    return x == 0 ? 0 : (1E6 / x);
 }
 
-static constexpr unsigned int ns_to_frequency(unsigned int x) {
-    return (1E9 / x);
+static constexpr unsigned int ns_to_frequency(int64_t x) {
+    return x <= 0 ? 0 : static_cast<unsigned int>(1E9 / x);
 }
 
 // SCMI IIO driver gives sensor power in microwatts. Sensor HAL expects
@@ -75,7 +76,7 @@ class SensorBase {
     SensorBase(int32_t sensorHandle, ISensorsEventCallback* callback, SensorType type);
     virtual ~SensorBase();
     const SensorInfo& getSensorInfo() const;
-    virtual void batch(int32_t samplingPeriodNs) = 0;
+    virtual void batch(int64_t samplingPeriodNs) = 0;
     virtual void activate(bool enable) = 0;
     virtual Result flush();
     void setOperationMode(OperationMode mode);
@@ -91,8 +92,8 @@ class SensorBase {
     virtual void pollSensor() = 0;
     bool isWakeUpSensor();
 
-    bool mIsEnabled;
-    int64_t mSamplingPeriodNs;
+    std::atomic<bool> mIsEnabled;
+    std::atomic<int64_t> mSamplingPeriodNs;
     SensorInfo mSensorInfo;
     ISensorsEventCallback* mCallback;
     OperationMode mMode;
@@ -108,7 +109,7 @@ class HWSensorBase : public SensorBase {
                                      const struct iio_device_data& iio_data,
                                      const std::optional<std::vector<Configuration>>& config);
     ~HWSensorBase();
-    void batch(int32_t samplingPeriodNs);
+    void batch(int64_t samplingPeriodNs);
     void activate(bool enable);
     Result flush();
     struct iio_device_data mIioData;

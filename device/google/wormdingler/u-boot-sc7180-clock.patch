@@ -288,7 +288,7 @@ new file mode 100644
 index 00000000..4599c919
 --- /dev/null
 +++ b/drivers/clk/qcom/clock-sc7180.c
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,176 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Minimal Qualcomm SC7180 GCC driver for first-stage U-Boot.
@@ -342,6 +342,7 @@ index 00000000..4599c919
 +static const struct gate_clk sc7180_clks[] = {
 +	[GCC_AGGRE_USB3_PRIM_AXI_CLK] = { 0x8201c, BIT(0), "aggre_usb3" },
 +	[GCC_CFG_NOC_USB3_PRIM_AXI_CLK] = { 0x0502c, BIT(0), "cfg_noc_usb3" },
++	[GCC_QUPV3_WRAP1_CORE_CLK] = { 0x52008, BIT(19), "qup1_core" },
 +	[GCC_QUPV3_WRAP1_S2_CLK] = { 0x52008, BIT(24), "qup1_s2" },
 +	[GCC_QUPV3_WRAP_1_M_AHB_CLK] = { 0x52008, BIT(20), "qup1_m_ahb" },
 +	[GCC_QUPV3_WRAP_1_S_AHB_CLK] = { 0x52008, BIT(21), "qup1_s_ahb" },
@@ -555,7 +556,7 @@ new file mode 100644
 index 00000000..01c7528a
 --- /dev/null
 +++ b/drivers/phy/qcom/phy-qcom-qmp-sc7180.c
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,353 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/* Minimal SC7180 QMP USB3/DP PHY driver for U-Boot. */
 +#include <clk.h>
@@ -842,9 +843,10 @@ index 00000000..01c7528a
 +    struct qmp_sc7180_priv *qmp = dev_get_priv(dev);
 +    int i, ret;
 +
-+    qmp->base = (void __iomem *)dev_read_addr(dev);
-+    if (IS_ERR(qmp->base))
-+        return PTR_ERR(qmp->base);
++    fdt_addr_t addr = dev_read_addr(dev);
++    if (addr == FDT_ADDR_T_NONE)
++        return -EINVAL;
++    qmp->base = (void __iomem *)addr;
 +    qmp->com = qmp->base;
 +    qmp->serdes = qmp->base + 0x1000;
 +    qmp->tx = qmp->base + 0x1200;
@@ -854,11 +856,17 @@ index 00000000..01c7528a
 +    qmp->clk_count = 0;
 +    for (i = 0; i < ARRAY_SIZE(qmp->clks); i++) {
 +        ret = clk_get_by_index(dev, i, &qmp->clks[i]);
-+        if (ret)
++        if (ret) {
++            while (qmp->clk_count > 0)
++                clk_disable(&qmp->clks[--qmp->clk_count]);
 +            return ret;
++        }
 +        ret = clk_enable(&qmp->clks[i]);
-+        if (ret && ret != -ENOSYS)
++        if (ret && ret != -ENOSYS) {
++            while (qmp->clk_count > 0)
++                clk_disable(&qmp->clks[--qmp->clk_count]);
 +            return ret;
++        }
 +        qmp->clk_count++;
 +    }
 +

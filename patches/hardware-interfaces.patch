@@ -107,7 +107,7 @@ index 98f4d3b..5acbd98 100644
      ::android::NBAIO_Format getPipeFormat() const;
      ::android::sp<::android::MonoPipe> makeSink(bool writeCanBlock);
 diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
-index ac0d302..5990553 100644
+index ac0d302..4858fe2 100644
 --- a/audio/aidl/default/primary/StreamPrimary.cpp
 +++ b/audio/aidl/default/primary/StreamPrimary.cpp
 @@ -36,6 +36,7 @@ using aidl::android::media::audio::common::AudioDeviceType;
@@ -123,7 +123,7 @@ index ac0d302..5990553 100644
              LOG(VERBOSE) << __func__ << ": sleeping for " << sleepTimeUs << " us";
              usleep(sleepTimeUs);
 -        } else {
-+        } else if (!mContinuousOutput) {
++        } else if (!mContinuousOutput && !mIsInput) {
              mSkipNextTransfer = true;
          }
      } else {

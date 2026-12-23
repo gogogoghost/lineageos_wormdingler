@@ -1,62 +1,140 @@
 diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
-index 99d646f..77ebf9b 100644
+index 99d646f..88ab381 100644
 --- a/drm/DrmAtomicStateManager.cpp
 +++ b/drm/DrmAtomicStateManager.cpp
-@@ -114,6 +114,14 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+@@ -96,6 +96,22 @@ void DrmAtomicStateManager::CleanFailedCommit() {
+   }
+ }
+ 
++namespace {
++
++std::optional<DrmMode> PickPreferredMode(const std::vector<DrmMode> &modes) {
++  if (modes.empty()) {
++    return std::nullopt;
++  }
++  for (const auto &mode : modes) {
++    if ((mode.GetRawMode().type & DRM_MODE_TYPE_PREFERRED) != 0) {
++      return mode;
++    }
++  }
++  return modes[0];
++}
++
++}  // namespace
++
+ // NOLINTNEXTLINE (readability-function-cognitive-complexity): Fixme
+ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+     AtomicCommitArgs &args, bool test_only) {
+@@ -110,19 +126,30 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+     return AtomicCommitResult{};
+   }
+ 
++  std::optional<AtomicCommitArgs> local_args_holder;
++  AtomicCommitArgs *effective_args = &args;
+   if (!committed_frame_state_.crtc_active_state) {
      // Force args.power_mode if the display is not active and there are other
      // things to commit.
      args.power_mode = HwcDisplay::PowerMode::kOn;
 +    if (!args.display_mode && pipe_ && pipe_->connector &&
 +        pipe_->connector->Get()) {
-+      const auto &modes = pipe_->connector->Get()->GetModes();
-+      if (!modes.empty()) {
-+        args.display_mode = modes[0];
-+        args.seamless = false;
++      if (auto preferred = PickPreferredMode(pipe_->connector->Get()->GetModes())) {
++        local_args_holder.emplace(args);
++        local_args_holder->display_mode = preferred;
++        local_args_holder->seamless = false;
++        effective_args = &*local_args_holder;
 +      }
 +    }
    }
  
-   auto atomic_request = GetAtomicModeReqForArgs(args);
-@@ -183,6 +191,13 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
-   if (args.display_mode) {
-     auto raw_mode = args.display_mode.value().GetRawMode();
+-  auto atomic_request = GetAtomicModeReqForArgs(args);
++  auto atomic_request = GetAtomicModeReqForArgs(*effective_args);
+   if (!atomic_request) {
+     ALOGE("Failed to get property set");
+     return std::nullopt;
+   }
+ 
+-  uint32_t flags = args.seamless ? 0U : DRM_MODE_ATOMIC_ALLOW_MODESET;
++  uint32_t flags = effective_args->seamless ? 0U : DRM_MODE_ATOMIC_ALLOW_MODESET;
+   const int error_buf_max_size = 64;
+   char err_buf[error_buf_max_size];
+   auto *drm = pipe_->device;
+@@ -134,14 +161,14 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+                                    flags | DRM_MODE_ATOMIC_TEST_ONLY, drm);
+ 
+     ALOGV_IF(err != 0, "Test-only seamless=%d ret=%d errno=%d strerror=%s\n",
+-             args.seamless, err, errno,
++             effective_args->seamless, err, errno,
+              strerror_r(errno, err_buf, error_buf_max_size));
+     return err == 0 ? std::make_optional<AtomicCommitResult>() : std::nullopt;
+   }
+ 
+   WaitLastFrame();
+ 
+-  bool nonblock = !args.blocking && !args.power_mode;
++  bool nonblock = !effective_args->blocking && !effective_args->power_mode;
+ 
+   flags |= nonblock ? DRM_MODE_ATOMIC_NONBLOCK : 0U;
+   int err = 0;
+@@ -151,7 +178,7 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+                               flags, drm);
+   }
+ 
+-  if (err != 0 && args.seamless) {
++  if (err != 0 && effective_args->seamless) {
+     ALOGE(
+         "Seamless commit failed, retrying a full modeset (visual artifacts may "
+         "be observed). Error: %s",
+@@ -173,16 +200,22 @@ std::optional<AtomicCommitResult> DrmAtomicStateManager::CommitFrame(
+   result.present_fence = MakeSharedFd(atomic_request->out_fence_address);
+ 
+   // Store the writeback fence if this operation used a writeback connector
+-  if (pipe_->writeback_connector && args.writeback_fb) {
++  if (pipe_->writeback_connector && effective_args->writeback_fb) {
+     result.writeback_complete_fence = MakeSharedFd(
+         atomic_request->wb_fence_address);
+   }
+ 
+   committed_frame_state_ = std::move(atomic_request->new_frame_state);
+ 
+-  if (args.display_mode) {
+-    auto raw_mode = args.display_mode.value().GetRawMode();
++  if (effective_args->display_mode) {
++    auto raw_mode = effective_args->display_mode.value().GetRawMode();
      whole_display_rect_.i_rect = {0, 0, raw_mode.hdisplay, raw_mode.vdisplay};
 +  } else if (!whole_display_rect_.i_rect && pipe_ && pipe_->connector &&
 +             pipe_->connector->Get()) {
-+    const auto &modes = pipe_->connector->Get()->GetModes();
-+    if (!modes.empty()) {
-+      auto raw_mode = modes[0].GetRawMode();
++    if (auto preferred = PickPreferredMode(pipe_->connector->Get()->GetModes())) {
++      auto raw_mode = preferred->GetRawMode();
 +      whole_display_rect_.i_rect = {0, 0, raw_mode.hdisplay, raw_mode.vdisplay};
 +    }
    }
  
    if (nonblock) {
-@@ -311,10 +326,15 @@ bool DrmAtomicStateManager::SetDisplayModeIfNeeded(const AtomicCommitArgs &args,
+@@ -311,7 +344,15 @@ bool DrmAtomicStateManager::SetDisplayModeIfNeeded(const AtomicCommitArgs &args,
  bool DrmAtomicStateManager::SetCtmIfNeeded(const AtomicCommitArgs &args,
                                             AtomicRequest &request) {
    auto *crtc = pipe_->crtc->Get();
 -  if (!args.color_matrix || !crtc->GetCtmProperty()) {
 +  if (!crtc->GetCtmProperty()) {
++    return true;
++  }
++
++  if (pipe_->connector && pipe_->connector->Get() &&
++      !pipe_->connector->Get()->IsInternal()) {
++    return crtc->GetCtmProperty().AtomicSet(*request.property_set, 0);
++  }
++  if (!args.color_matrix) {
      return true;
    }
  
-+  if (!args.color_matrix ||
-+      (pipe_->connector && !pipe_->connector->Get()->IsInternal())) {
-+    return crtc->GetCtmProperty().AtomicSet(*request.property_set, 0);
-+  }
-+
-   auto *drm = pipe_->device;
-   if (drm->GetResMan().UseColorPipeline()) {
-     return crtc->GetCtmProperty().AtomicSet(*request.property_set, 0);
-@@ -460,6 +480,13 @@ bool DrmAtomicStateManager::SetCompositionIfNeeded(const AtomicCommitArgs &args,
+@@ -460,6 +501,12 @@ bool DrmAtomicStateManager::SetCompositionIfNeeded(const AtomicCommitArgs &args,
      if (args.display_mode) {
        auto raw_mode = args.display_mode.value().GetRawMode();
        display_rect_info.i_rect = {0, 0, raw_mode.hdisplay, raw_mode.vdisplay};
 +    } else if (!display_rect_info.i_rect && pipe_ && pipe_->connector &&
 +               pipe_->connector->Get()) {
-+      const auto &modes = pipe_->connector->Get()->GetModes();
-+      if (!modes.empty()) {
-+        auto raw_mode = modes[0].GetRawMode();
++      if (auto preferred = PickPreferredMode(pipe_->connector->Get()->GetModes())) {
++        auto raw_mode = preferred->GetRawMode();
 +        display_rect_info.i_rect = {0, 0, raw_mode.hdisplay, raw_mode.vdisplay};
 +      }
      }
@@ -119,22 +197,25 @@ index 36e2db8..106e01c 100644
  }
  
 diff --git a/hwc/HwcDisplay.cpp b/hwc/HwcDisplay.cpp
-index 7f3b7ee..ec383fc 100644
+index 7f3b7ee..1b1639a 100644
 --- a/hwc/HwcDisplay.cpp
 +++ b/hwc/HwcDisplay.cpp
-@@ -1097,6 +1097,11 @@ std::optional<AtomicCommitArgs> HwcDisplay::CreateFrameUpdateCommit(
+@@ -1097,8 +1097,12 @@ std::optional<AtomicCommitArgs> HwcDisplay::CreateFrameUpdateCommit(
      a_args.color_matrix = identity_color_matrix_;
    }
  
+-  // CTM with offset cannot be processed by CTM prop
+-  if (ctm_has_offset_ && !hwc_->GetResMan().UseColorPipeline()) {
 +  // Do not set DRM CTM on external displays (e.g. DP) where hardware DSPP blocks are not available
-+  if (pipeline_->connector && !pipeline_->connector->Get()->IsInternal()) {
++  if (pipeline_->connector && pipeline_->connector->Get() &&
++      !pipeline_->connector->Get()->IsInternal()) {
 +    a_args.color_matrix = nullptr;
-+  }
-+
-   // CTM with offset cannot be processed by CTM prop
-   if (ctm_has_offset_ && !hwc_->GetResMan().UseColorPipeline()) {
++  } else if (ctm_has_offset_ && !hwc_->GetResMan().UseColorPipeline()) {
++    // CTM with offset cannot be processed by CTM prop
      a_args.color_matrix = identity_color_matrix_;
-@@ -1447,6 +1452,14 @@ std::optional<LayerData> HwcDisplay::GetModesetLayerData(
+   }
+ 
+@@ -1447,6 +1451,14 @@ std::optional<LayerData> HwcDisplay::GetModesetLayerData(
            .fence = {},
        }),
        .blend_mode = BufferBlendMode::kNone,

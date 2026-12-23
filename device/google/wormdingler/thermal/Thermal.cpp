@@ -85,13 +85,22 @@ struct Sensor {
             }
         }
         std::sort(passiveTrips.begin(), passiveTrips.end());
-        if (!passiveTrips.empty()) {
-            const auto level = static_cast<size_t>(ThrottlingSeverity::MODERATE);
-            std::tie(hot[level], hysteresis[level]) = passiveTrips.front();
-        }
-        if (passiveTrips.size() > 1) {
-            const auto level = static_cast<size_t>(ThrottlingSeverity::SEVERE);
-            std::tie(hot[level], hysteresis[level]) = passiveTrips.back();
+        if (passiveTrips.size() > 2) {
+            const auto lightLevel = static_cast<size_t>(ThrottlingSeverity::LIGHT);
+            std::tie(hot[lightLevel], hysteresis[lightLevel]) = passiveTrips[0];
+            const auto moderateLevel = static_cast<size_t>(ThrottlingSeverity::MODERATE);
+            std::tie(hot[moderateLevel], hysteresis[moderateLevel]) = passiveTrips[1];
+            const auto severeLevel = static_cast<size_t>(ThrottlingSeverity::SEVERE);
+            std::tie(hot[severeLevel], hysteresis[severeLevel]) = passiveTrips.back();
+        } else {
+            if (!passiveTrips.empty()) {
+                const auto level = static_cast<size_t>(ThrottlingSeverity::MODERATE);
+                std::tie(hot[level], hysteresis[level]) = passiveTrips.front();
+            }
+            if (passiveTrips.size() > 1) {
+                const auto level = static_cast<size_t>(ThrottlingSeverity::SEVERE);
+                std::tie(hot[level], hysteresis[level]) = passiveTrips.back();
+            }
         }
     }
 
@@ -171,7 +180,11 @@ class Callbacks {
 
 class Thermal final : public BnThermal {
   public:
-    Thermal() {
+    Thermal() { discover(); }
+
+    void discover() {
+        std::lock_guard lock(sensorMutex);
+        if (!sensors.empty() || !devices.empty()) return;
         std::vector<std::filesystem::path> paths;
         std::error_code error;
         for (std::filesystem::directory_iterator it(kThermalRoot, error), end;
@@ -193,7 +206,9 @@ class Thermal final : public BnThermal {
                                                           -1, -1, -1, -1});
             }
         }
-        CHECK(!sensors.empty()) << "Failed to discover kernel thermal zones";
+        if (sensors.empty()) {
+            LOG(WARNING) << "No kernel thermal zones discovered yet; will retry";
+        }
     }
 
     ScopedAStatus getTemperatures(std::vector<Temperature>* out) override {
@@ -250,16 +265,17 @@ class Thermal final : public BnThermal {
         std::vector<Temperature> previousTemperatures;
         std::vector<CoolingDevice> previousCooling;
         for (;;) {
+            discover();
             std::vector<Temperature> temperatures;
             std::vector<CoolingDevice> cooling;
             getTemperatures(&temperatures);
             getCoolingDevices(&cooling);
-            for (size_t i = 0; i < previousTemperatures.size(); ++i) {
+            for (size_t i = 0; i < std::min(previousTemperatures.size(), temperatures.size()); ++i) {
                 if (temperatures[i].throttlingStatus != previousTemperatures[i].throttlingStatus) {
                     thermalCallbacks.send(temperatures[i], &IThermalChangedCallback::notifyThrottling);
                 }
             }
-            for (size_t i = 0; i < previousCooling.size(); ++i) {
+            for (size_t i = 0; i < std::min(previousCooling.size(), cooling.size()); ++i) {
                 if (cooling[i].value != previousCooling[i].value) {
                     coolingCallbacks.send(cooling[i],
                                           &ICoolingDeviceChangedCallback::notifyCoolingDeviceChanged);
@@ -284,6 +300,7 @@ class Thermal final : public BnThermal {
 
     ScopedAStatus readThresholds(std::optional<TemperatureType> type,
                                 std::vector<TemperatureThreshold>* out) {
+        std::lock_guard lock(sensorMutex);
         for (const auto& sensor : sensors) {
             if (!type || sensor.type == type) {
                 out->push_back({sensor.type, sensor.name,
@@ -295,6 +312,7 @@ class Thermal final : public BnThermal {
     }
 
     ScopedAStatus readCooling(std::optional<CoolingType> type, std::vector<CoolingDevice>* out) {
+        std::lock_guard lock(sensorMutex);
         for (const auto& [path, device] : devices) {
             if (!type || device.type == type) {
                 out->push_back(device);

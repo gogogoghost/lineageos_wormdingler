@@ -222,7 +222,7 @@ def block_device(path):
     return info.st_rdev, capacity
 
 
-def deploy(action, package, target, size_gib):
+def deploy(action, package, target, size_gib, temp_dir=None):
     raw_file = action == "image"
     if raw_file:
         capacity = size_gib * GIB
@@ -241,7 +241,7 @@ def deploy(action, package, target, size_gib):
                 print(f"  {label:<9} {size / GIB:8.2f} GiB  start {offset // SECTOR}", flush=True)
             if action == "plan":
                 return
-            with tempfile.TemporaryDirectory(prefix="wormdingler-install-") as temp:
+            with tempfile.TemporaryDirectory(prefix="wormdingler-install-", dir=temp_dir) as temp:
                 work = Path(temp)
                 _, _, userdata_name, _, userdata_size = partitions[-1]
                 userdata = prepare_userdata(archive, userdata_name, userdata_size, work)
@@ -279,6 +279,8 @@ def main():
         options = commands.add_parser(command, help=help_text)
         options.add_argument("package", type=Path)
         options.add_argument("target", type=Path)
+        options.add_argument("--temp-dir", type=Path, default=None,
+                             help="directory for temporary deployment files")
         if command == "image":
             options.add_argument("--size-gib", required=True, type=int)
     args = parser.parse_args()
@@ -288,7 +290,8 @@ def main():
                 raise FileExistsError(args.output)
             pack(args.source, args.output)
         else:
-            deploy(args.action, args.package, args.target, getattr(args, "size_gib", None))
+            deploy(args.action, args.package, args.target, getattr(args, "size_gib", None),
+                   args.temp_dir)
     except subprocess.CalledProcessError as error:
         detail = (error.output or b"").decode(errors="replace").strip()
         parser.exit(1, f"{error}\n{detail}\n")

@@ -1,8 +1,8 @@
 diff --git a/camera/aidl/device/CameraDeviceSession.cpp b/camera/aidl/device/CameraDeviceSession.cpp
-index 8cc0190..1ca2279 100644
+index 8cc0190..589adee 100644
 --- a/camera/aidl/device/CameraDeviceSession.cpp
 +++ b/camera/aidl/device/CameraDeviceSession.cpp
-@@ -496,24 +496,12 @@ void CameraDeviceSession::ResultBatcher::sendBatchShutterCbsLocked(
+@@ -496,47 +496,25 @@ void CameraDeviceSession::ResultBatcher::sendBatchShutterCbsLocked(
      batch->mShutterMsgs.clear();
  }
  
@@ -33,3 +33,44 @@ index 8cc0190..1ca2279 100644
  }
  
  void CameraDeviceSession::ResultBatcher::moveStreamBuffer(StreamBuffer&& src, StreamBuffer& dst) {
+     // Only dealing with releaseFence here. Assume buffer/acquireFence are null
+-    const native_handle_t* handle = ::android::makeFromAidl(src.releaseFence);
+-    src.releaseFence = makeToAidlIfNotNull(nullptr);
++    aidl::android::hardware::common::NativeHandle fence = std::move(src.releaseFence);
+     dst = std::move(src);
+-    dst.releaseFence = makeToAidlIfNotNull(handle);
+-    if (handle != ::android::makeFromAidl(dst.releaseFence)) {
+-        ALOGE("%s: native handle cloned!", __FUNCTION__);
+-    }
++    dst.releaseFence = std::move(fence);
+ }
+ 
+ void CameraDeviceSession::ResultBatcher::pushStreamBuffer(StreamBuffer&& src,
+                                                           std::vector<StreamBuffer>& dst) {
+     // Only dealing with releaseFence here. Assume buffer/acquireFence are null
+-    const native_handle_t* handle = ::android::makeFromAidl(src.releaseFence);
+-    src.releaseFence = makeToAidlIfNotNull(nullptr);
+     dst.push_back(std::move(src));
+-    dst.back().releaseFence = makeToAidlIfNotNull(handle);
+-    if (handle != ::android::makeFromAidl(dst.back().releaseFence)) {
+-        ALOGE("%s: native handle cloned!", __FUNCTION__);
+-    }
+ }
+ 
+ void CameraDeviceSession::ResultBatcher::sendBatchBuffersLocked(
+@@ -1510,6 +1488,7 @@ status_t CameraDeviceSession::constructCaptureResult(CaptureResult& result,
+             native_handle_t* handle = native_handle_create(/*numFds*/ 1, /*numInts*/ 0);
+             handle->data[0] = hal_result->input_buffer->release_fence;
+             result.inputBuffer.releaseFence = makeToAidlIfNotNull(handle);
++            native_handle_delete(handle);
+         } else {
+             result.inputBuffer.releaseFence = makeToAidlIfNotNull(nullptr);
+         }
+@@ -1535,6 +1514,7 @@ status_t CameraDeviceSession::constructCaptureResult(CaptureResult& result,
+             native_handle_t* handle = native_handle_create(/*numFds*/ 1, /*numInts*/ 0);
+             handle->data[0] = hal_result->output_buffers[i].release_fence;
+             result.outputBuffers[i].releaseFence = makeToAidlIfNotNull(handle);
++            native_handle_delete(handle);
+         } else {
+             result.outputBuffers[i].releaseFence = makeToAidlIfNotNull(nullptr);
+         }

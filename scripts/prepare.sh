@@ -25,9 +25,18 @@ if [[ ! -e "$kernel/.git" ]]; then
 fi
 if ! git -C "$kernel" rev-parse --verify HEAD >/dev/null 2>&1; then
     kernel_commit=$(awk '$1 == "kernel/google/wormdingler" { print $2 }' "$port/patches/series.tsv")
+    if [[ -z "$kernel_commit" ]]; then
+        printf 'Missing kernel/google/wormdingler entry in patches/series.tsv.\n' >&2
+        exit 1
+    fi
     git -C "$kernel" fetch --depth=1 origin "$kernel_commit"
     git -C "$kernel" checkout --detach "$kernel_commit"
 fi
+
+test -s "$port/patches/series.tsv" || {
+    printf 'Missing or empty patches/series.tsv.\n' >&2
+    exit 1
+}
 
 pending=()
 while IFS=$'\t' read -r project revision patch; do
@@ -37,14 +46,14 @@ while IFS=$'\t' read -r project revision patch; do
         printf '%s requires base commit %s in its history.\n' "$project" "$revision" >&2
         exit 1
     fi
-    if git -C "$checkout" apply --reverse --check "$port/$patch" 2>/dev/null; then
+    if reverse_err=$(git -C "$checkout" apply --reverse --check "$port/$patch" 2>&1); then
         if [[ "$head" != "$revision" ]]; then
             printf '%s already contains %s on %s (base %s).\n' "$project" "$patch" "$head" "$revision"
         fi
         continue
     fi
     if [[ "$head" != "$revision" ]]; then
-        printf '%s is ahead of %s and does not contain %s.\n' "$project" "$revision" "$patch" >&2
+        printf '%s is ahead of %s and does not contain %s.\n%s\n' "$project" "$revision" "$patch" "$reverse_err" >&2
         exit 1
     fi
     git -C "$checkout" apply --whitespace=nowarn --check "$port/$patch"

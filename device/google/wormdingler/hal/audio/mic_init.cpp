@@ -1,12 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
+#include <thread>
 
 #include <android-base/logging.h>
 #include <tinyalsa/asoundlib.h>
 
+namespace {
+
+std::unique_ptr<mixer, decltype(&mixer_close)> OpenInternalMixer() {
+    constexpr int kMaxCards = 8;
+    constexpr int kMaxAttempts = 10;
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        for (int card = 0; card < kMaxCards; ++card) {
+            std::unique_ptr<mixer, decltype(&mixer_close)> candidate(mixer_open(card), mixer_close);
+            if (!candidate) continue;
+            const char* name = mixer_get_name(candidate.get());
+            if (name && (std::strstr(name, "sc7180") || std::strstr(name, "rt5682") ||
+                         std::strstr(name, "Google"))) {
+                return candidate;
+            }
+            if (mixer_get_ctl_by_name(candidate.get(), "IF1 01 ADC Swap Mux")) {
+                return candidate;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return {nullptr, mixer_close};
+}
+
+}  // namespace
+
 int main() {
-    std::unique_ptr<mixer, decltype(&mixer_close)> card(mixer_open(0), mixer_close);
+    auto card = OpenInternalMixer();
     if (!card) {
         LOG(ERROR) << "Unable to open the internal sound card";
         return EXIT_FAILURE;

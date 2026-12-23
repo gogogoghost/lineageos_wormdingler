@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -63,6 +64,10 @@ def validate(target_files, product_out=None):
 
         if product_out is not None:
             artifacts = PRODUCT_ARTIFACTS.copy()
+            for name in REQUIRED:
+                artifacts[name] = name.replace("VENDOR/", "vendor/", 1)
+            for name in SYSTEM_REQUIRED:
+                artifacts[name] = name.replace("SYSTEM/", "system/", 1)
             module_entries = {name for name in names
                               if name.startswith("VENDOR/lib/modules/") and not name.endswith("/")}
             module_dir = product_out / "vendor/lib/modules"
@@ -72,7 +77,10 @@ def validate(target_files, product_out=None):
                 raise ValueError("Stale VENDOR/lib/modules file list; rebuild target-files-package")
             artifacts.update({name: name.replace("VENDOR/", "vendor/", 1) for name in module_entries})
             for name, relative in artifacts.items():
-                with archive.open(name) as zipped, (product_out / relative).open("rb") as built:
+                built_path = product_out / relative
+                if not built_path.is_file():
+                    raise ValueError(f"Missing built artifact {built_path} for {name}")
+                with archive.open(name) as zipped, built_path.open("rb") as built:
                     packaged_hash = hashlib.file_digest(zipped, "sha256").digest()
                     if packaged_hash != hashlib.file_digest(built, "sha256").digest():
                         raise ValueError(f"Stale target-files entry {name}; rebuild target-files-package from {product_out}")
@@ -115,11 +123,42 @@ def validate(target_files, product_out=None):
         vendor_cil = read_required(archive, "VENDOR/etc/selinux/vendor_sepolicy.cil")
         if b'/cros-ec-sensorhub." (u object_r wormdingler_ec_sensors ' not in vendor_cil:
             raise ValueError("vendor_sepolicy.cil lacks the probe-order-independent EC sensor hub label")
+        if b"wormdingler_stylus_battery" not in vendor_cil:
+            raise ValueError("vendor_sepolicy.cil lacks the stylus battery SELinux type")
+
+        extended_seccomp = read_required(
+            archive,
+            "VENDOR/etc/seccomp_policy/android.hardware.media.c2-extended-seccomp_policy",
+        )
+        if not extended_seccomp.strip():
+            raise ValueError("The extended Codec2 seccomp policy is empty")
+
+        dependencies = json.loads(
+            (Path(__file__).resolve().parents[1] / "vendor/dependencies.json").read_text()
+        )
+        venus_expected = dependencies["venus"]["payload_sha256"]
+        venus_actual = hashlib.sha256(
+            read_required(archive, "VENDOR/firmware/qcom/venus-5.4/venus.mbn")
+        ).hexdigest()
+        if venus_actual != venus_expected:
+            raise ValueError(
+                f"VENDOR venus.mbn SHA-256 mismatch: {venus_actual} != {venus_expected}"
+            )
 
         audio_prop = "ro.hardware.audio.tinyalsa.continuous_output"
         vendor_props = read_required(archive, "VENDOR/build.prop").decode().splitlines()
-        if f"{audio_prop}=true" not in vendor_props:
-            raise ValueError("VENDOR/build.prop lacks the continuous speaker output setting")
+        for expected_prop in (
+            f"{audio_prop}=true",
+            "ro.hardware.audio.tinyalsa.speaker_device=1",
+            "ro.hardware.audio.tinyalsa.period_count=2",
+            "media.c2.hal.selection=aidl",
+            "ro.vendor.v4l2_codec2.decoder.supported.h264=true",
+            "ro.vendor.v4l2_codec2.decoder.supported.hevc=true",
+            "ro.vendor.v4l2_codec2.decoder.supported.vp8=true",
+            "ro.vendor.v4l2_codec2.decoder.supported.vp9=true",
+        ):
+            if expected_prop not in vendor_props:
+                raise ValueError(f"VENDOR/build.prop lacks {expected_prop}")
         property_contexts = read_required(archive, "VENDOR/etc/selinux/vendor_property_contexts")
         for line in property_contexts.decode().splitlines():
             if line.split() == [audio_prop, "u:object_r:vendor_wormdingler_audio_prop:s0", "exact", "bool"]:
